@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                    String    @id @default(cuid())
+  email                 String    @unique
+  passwordHash          String
+  name                  String
+  language              String    @default("en")
+  subscriptionTier      String    @default("free")
+  subscriptionExpiresAt DateTime?
+  stripeCustomerId      String?   @unique
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  profile              UserProfile?
+  jobTargets           JobTarget[]
+  quizSessions         QuizSession[]
+  interviewSessions    InterviewSession[]
+  weeklyInterviewCount WeeklyInterviewCount[]
+}
+
+model UserProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeText         String?
+  resumeFileUrl      String?
+  linkedinUrl        String?
+  xingUrl            String?
+  facebookUrl        String?
+  personalWebsiteUrl String?
+  parsedSkills       String   @default("[]")
+  parsedExperience   String   @default("[]")
+  parsedEducation    String   @default("[]")
+  parsedLanguages    String   @default("[]")
+  embeddingVector    String   @default("[]")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model JobTarget {
+  id                  String   @id @default(cuid())
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title               String
+  domain              String
+  description         String
+  requirements        String   @default("[]")
+  niceToHave          String   @default("[]")
+  companyName         String
+  companyUrl          String?
+  companyDescription  String?
+  companyCulture      String?
+  companySize         String?
+  industry            String?
+  matchScore          Int?
+  strengthAreas       String   @default("[]")
+  gapAreas            String   @default("[]")
+  keywordsToHighlight String   @default("[]")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  questions         InterviewQuestion[]
+  quizSessions      QuizSession[]
+  interviewSessions InterviewSession[]
+  assessment        CandidateAssessment?
+}
+
+model CandidateAssessment {
+  id                    String    @id @default(cuid())
+  jobTargetId           String    @unique
+  jobTarget             JobTarget @relation(fields: [jobTargetId], references: [id], onDelete: Cascade)
+  userId                String
+  overallScore          Int
+  technicalFit          Int
+  culturalFit           Int
+  experienceFit         Int
+  strengthSummary       String
+  gapSummary            String
+  recommendedFocusAreas String    @default("[]")
+  studyPlanSuggestions  String    @default("[]")
+  generatedAt           DateTime  @default(now())
+}
+
+model InterviewQuestion {
+  id                       String     @id @default(cuid())
+  jobTargetId              String?
+  jobTarget                JobTarget? @relation(fields: [jobTargetId], references: [id], onDelete: SetNull)
+  userId                   String?
+  question                 String
+  questionTranslations     String     @default("{}")
+  sampleAnswer             String
+  sampleAnswerTranslations String     @default("{}")
+  tips                     String     @default("[]")
+  keywords                 String     @default("[]")
+  category                 String
+  priority                 String
+  difficulty               String
+  sequenceNumber           Int?
+  timesAnswered            Int        @default(0)
+  timesCorrect             Int        @default(0)
+  isPublic                 Boolean    @default(false)
+  createdAt                DateTime   @default(now())
+
+  quizAnswers QuizAnswer[]
+}
+
+model QuizSession {
+  id                String     @id @default(cuid())
+  userId            String
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobTargetId       String?
+  jobTarget         JobTarget? @relation(fields: [jobTargetId], references: [id], onDelete: SetNull)
+  mode              String
+  totalQuestions    Int
+  answeredQuestions Int        @default(0)
+  score             Float      @default(0)
+  questionIds       String     @default("[]")
+  currentIndex      Int        @default(0)
+  completedAt       DateTime?
+  createdAt         DateTime   @default(now())
+
+  answers QuizAnswer[]
+}
+
+model QuizAnswer {
+  id               String            @id @default(cuid())
+  sessionId        String
+  session          QuizSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  questionId       String
+  question         InterviewQuestion @relation(fields: [questionId], references: [id])
+  userAnswer       String
+  aiScore          Float
+  aiFeedback       String
+  timeSpentSeconds Int
+  answeredAt       DateTime          @default(now())
+}
+
+model InterviewSession {
+  id                      String    @id @default(cuid())
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobTargetId             String
+  jobTarget               JobTarget @relation(fields: [jobTargetId], references: [id], onDelete: Cascade)
+  title                   String
+  rounds                  String    @default("[]")
+  interviewers            String    @default("[]")
+  language                String
+  durationMinutesPerRound Int       @default(45)
+  agenda                  String    @default("[]")
+  status                  String    @default("scheduled")
+  currentRound            Int       @default(0)
+  currentInterviewerIndex Int       @default(0)
+  overallScore            Int?
+  roundScores             String?
+  finalFeedback           String?
+  transcript              String    @default("[]")
+  createdAt               DateTime  @default(now())
+  completedAt             DateTime?
+}
+
+model WeeklyInterviewCount {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekStart DateTime
+  count     Int      @default(0)
+
+  @@unique([userId, weekStart])
+}
