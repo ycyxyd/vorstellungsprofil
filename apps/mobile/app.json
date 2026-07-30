@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "InterviewAce",
+    "slug": "interviewace",
+    "scheme": "interviewace",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.interviewace.app"
+    },
+    "android": {
+      "package": "com.interviewace.app"
+    },
+    "plugins": ["expo-router"],
+    "extra": {
+      "router": { "origin": false }
+    }
+  }
+}

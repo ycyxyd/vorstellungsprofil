@@ -16,25 +16,26 @@ Web 优先，移动端（Expo）功能目前落后于 Web，详见 01 号文档�
 
 - 后端/Web 相对成熟：认证、档案、职位分析、题库、虚拟面试链路均为真实实现（真实 Claude/Ollama
   AI 调用、真实爬虫、真实 bcrypt+JWT），**没有发现 mock/dummy 数据接入用户链路**。
-- 🔴 移动端事实上是空的：`apps/mobile/src` 只有一个欢迎页，核心五大模块尚未实现（Phase 1 待办）。
+- 🟢 移动端（Expo/RN）核心五模块已实现（2026-07 Phase 1）：认证、Dashboard、Profile、Jobs、Quiz、Interview，`tsc --noEmit` 全量清零。**未在真机/模拟器实测**（本环境无 iOS/Android 模拟器），无 App 图标资产，无 PDF 上传（Web 有）。
 - 🟢 Git 版本控制：已 `git init` + 首次提交（2026-07 Phase 0）。
 - 🟡 单元测试：Vitest 已接入 `backend`/`apps/web`（2026-07 Phase 0），13 个真实用例，覆盖尚不全面；Playwright E2E（7 个 spec）未在本轮重新验证。
-- 🟡 i18n 是手写字典，覆盖不全，移动端完全未接入（英文硬编码）（Phase 1/3 待办）。
+- 🟡 i18n 字典已去重到 `packages/shared`（2026-07 Phase 1），但移动端全部新页面仍是英文硬编码、未接入 `t()`——字典覆盖面也不够。这是明确的后续待办，不要误以为已解决。
 - 🟢 `embed()` 已接入：简历-职位匹配度改为 embedding 相似度 + 关键词覆盖率的确定性计算，LLM 只写叙述（2026-07 Phase 0）。
-- 🟢 简历 PDF 上传端点已补全（`POST /api/profile/resume/upload`，2026-07 Phase 0）。
+- 🟢 简历 PDF 上传端点已补全（`POST /api/profile/resume/upload`，2026-07 Phase 0，仅 Web 已接线）。
 - 完整清单见 [`docs/01-REQUIREMENTS-AND-AUDIT.md`](docs/01-REQUIREMENTS-AND-AUDIT.md) §3。
 
 ## 核心技术栈
 
 - **Web**: Next.js 15 + React 19 + TypeScript + Tailwind + Zustand + react-hook-form + Framer Motion
-- **移动端**: Expo 51 + React Native 0.74 + React Navigation + Zustand（功能落后于 Web，见上）
+- **移动端**: Expo 51 + React Native 0.74 + `expo-router`（文件路由）+ Zustand（`expo-secure-store` 持久化）——
+  2026-07 Phase 1 起核心功能与 Web 对齐，见上
 - **后端**: Fastify 4 + Prisma（当前 SQLite，`.env.example` 示例值是 Postgres——生产库选型待拍板）
 - **AI**: 双 Provider 抽象（`AI_PROVIDER=claude|ollama`），Claude API 或本地 Ollama
   `qwen3.6:27b`（中文走 `OLLAMA_ZH_MODEL`，德/英走 `OLLAMA_DEFAULT_MODEL`），
   embedding 走 `nomic-embed-text`（已声明未接线，见 01 号文档）
 - **支付**: Stripe（依赖已装，webhook/checkout 路由是否已接线需核实）
-- **共享类型**: `packages/shared`，Web/移动端/后端共用 TypeScript 类型定义——这是好的架构基础，
-  后续 i18n 文案也建议放到这里统一共享（见 03 号文档 §3）
+- **共享类型**: `packages/shared`，Web/移动端/后端共用 TypeScript 类型定义；i18n 字典也已移到这里
+  统一共享（`packages/shared/src/i18n.ts`，Web 端重新导出），移动端页面尚未接入实际调用（见上）
 
 ## 开发环境
 
@@ -72,10 +73,20 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
   - `services/analysis.ts` 接入 `embed()`：匹配分数改为 embedding 相似度 + 关键词覆盖率的确定性计算
   - 新增 `POST /api/profile/resume/upload`（PDF 上传，复用既有解析入库逻辑）
   - 顺带修复两处发现的既存 bug：`backend/tsconfig.json` 的 `include`/`rootDir` 冲突（阻塞 `tsc` 正常运行）、`analysis.ts` 里一个从未导出过的死 `UserProfile` 类型导入
-- Phase 0 剩余：暂无（Vitest + embed() 接入 + PDF 上传已覆盖 03 号文档 §2 列出的 Phase 0 范围）
-- 下一步排期见 [`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2
-  （Phase 1 移动端功能对齐 → Phase 2 推送+算法加固 → Phase 3 多端分发+Banner+测试收尾），
-  需要用户确认后再进入 Phase 1。
+- Phase 0：已完成（见上）。
+- Phase 1（移动端功能对齐 Web）：核心已完成——
+  - 从零搭建 Expo 启动配置（`app.json`/`babel.config.js`/`tsconfig.json`），`expo-router` 文件路由，
+    删除了此前不完整/冲突的 `src/navigation`+`src/screens` 脚手架
+  - `src/lib/api.ts`/`store.ts`：与 Web 完全一致的 API 契约，`expo-secure-store` 做 token 持久化
+  - 五大模块全部落地：`app/login.tsx`/`register.tsx`、`(app)/dashboard.tsx`、`(app)/profile.tsx`、
+    `(app)/jobs/{index,new,[id]}.tsx`、`(app)/quiz.tsx`、`(app)/interview/{index,[id]}.tsx`
+  - i18n 字典去重到 `packages/shared/src/i18n.ts`（见上，移动端页面尚未接入）
+  - `tsc --noEmit` 全量清零
+  - **未做**：真机/模拟器运行验证（环境无模拟器）、简历 PDF 上传（需要新依赖 `expo-document-picker`）、
+    App 图标/启动图资产、`onboarding` 引导页、移动端 i18n 实际接入
+- 下一步见 [`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2
+  （Phase 2 推送+算法加固 → Phase 3 多端分发+Banner+测试收尾），建议先用真机/模拟器实测 Phase 1 成果
+  再继续往下推进。
 
 ## 文档地图
 

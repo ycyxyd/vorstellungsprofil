@@ -35,10 +35,22 @@
 
 ## 3. 诚实的现状缺口（按影响排序）
 
-1. **移动端事实上是空的**：`apps/mobile/src` 递归搜索只有一个 `HomeScreen.tsx`（欢迎页+两个跳转按钮），`navigation/` 目录为空。认证、档案、职位、题库、面试——五大核心模块在原生移动端**一个都没有**。`expo-speech`/`expo-av` 依赖已装但未见任何调用。**这意味着在移动端功能对齐 Web 之前，任何"多端打包/上架"都是在打包一个空壳。**（仍未解决，是 Phase 1 的核心任务）
+1. ~~**移动端事实上是空的**~~ **基本解决（2026-07 Phase 1）**：`apps/mobile` 此前甚至无法启动——`package.json` 声明 `main: "expo-router/entry"` 但没有 `app/` 目录、`app.json`、`babel.config.js`，是个不完整的脚手架。本轮已：
+   - 补全 Expo 启动配置（`app.json`/`babel.config.js`/`tsconfig.json`），改用 `expo-router` 文件路由（原有的空 `src/navigation` + 单文件 `src/screens/HomeScreen.tsx` 已删除，避免两套导航范式并存）
+   - 实现认证（登录/注册）、Dashboard、Profile（简历粘贴+社交链接导入）、Jobs（列表/新建/详情）、Quiz（刷题+测验模式）、Interview（创建向导+多轮对话+结果报告）——五大核心模块与 Web 的 API 契约逐一核对，字段名/端点完全一致
+   - 新增 `src/lib/store.ts`：zustand + `expo-secure-store` 持久化适配器（SecureStore 读取是异步的，Web 版直接用 `localStorage` 同步读取的 `AuthGuard` 模式在这里不能直接照搬，改用 `persist.hasHydrated()`/`onFinishHydration` 官方 API）
+   - `tsc --noEmit` 全量清零
+   - **仍未做**（记录为后续待办，不在本轮范围）：简历 PDF 文件上传（需要新依赖 `expo-document-picker`，Web 端的粘贴文本方式已可用）、真机/模拟器实际运行验证（本环境没有 iOS/Android 模拟器，只做到类型检查级别，UI 视觉效果未肉眼确认）、App 图标/启动图资源（`assets/` 目录为空，需要真实设计资产，上架前必须补齐）、`onboarding` 引导页（Web 有，移动端注册后直接进 Dashboard）
 2. ~~**没有 Git 版本控制**~~ **已解决（2026-07 Phase 0）**：已 `git init` 并完成首次提交（`master` 分支）。
 3. ~~**无单元测试**~~ **部分解决（2026-07 Phase 0）**：`backend`/`apps/web` 均已接入 Vitest。当前覆盖面：`lib/similarity.ts`（纯函数，10 个用例）+ `services/analysis.ts`（契约测试，mock AI provider，3 个用例）+ `lib/i18n.ts`（4 个用例）。仍然缺：题库/面试引擎的算法测试（因为对应算法本身还没做，见第 7/8 条）、Web 组件测试、Playwright E2E 未在本轮重新运行验证。
-4. **i18n 是硬编码字典，三端不一致**：`apps/web/src/lib/i18n.ts` 是一个手写的 `Record<Lang, Record<string,string>>`，覆盖约 45 个 key，远不够覆盖全部 UI 文案；`apps/mobile/src/screens/HomeScreen.tsx` 甚至**完全没有调用这个字典**，全部字符串硬编码英文——移动端目前对中文/德语用户不可用。没有使用任何成熟 i18n 框架（next-intl/i18next），文案维护会随功能增长迅速失控。（仍未解决，见 03 号文档 §3）
+   **意外收获**：`apps/web` 此前从未跑过 `tsc --noEmit`（同样是"没有 verify 脚本"的后果），Phase 1 顺手跑了一次，
+   揪出两个真实的既存 bug：`onboarding/page.tsx` 从 `lucide-react` 导入了一个不存在的图标 `Skip`（已删除，
+   该图标从未被实际渲染，是死代码，修复零风险）；`components/ui/Toast.tsx` 的 `ToastContext.Provider` 因为
+   `apps/web/node_modules/@types/react` 被解析到 `19.2.17` 这个有已知类型定义问题的补丁版本（`ReactPortal`
+   与 `ReactNode` 类型自相矛盾）而报错——**这不是我们代码的问题，是上游 `@types/react` 补丁版本的 bug**，
+   试过 React 19 的 `<Context>` 简写语法也无法绕过，正确修复需要锁定/升级 `@types/react` 到无此问题的版本，
+   本轮未做（避免在未充分验证的情况下改动全仓库依赖解析），记录为后续待办。
+4. **i18n 是硬编码字典，三端不一致** —— **部分解决，诚实说明**：字典本身已去重（2026-07 Phase 1），从 `apps/web/src/lib/i18n.ts` 移到 `packages/shared/src/i18n.ts`，Web 端改为从共享包重新导出。**但本轮新建的全部移动端页面（登录/注册/Dashboard/Profile/Jobs/Quiz/Interview 共 14 个文件）依旧是英文硬编码，没有接入这个字典**——覆盖面也不够（共享字典约 45 个 key，移动端新增的 Domain/面试官角色/优先级等文案完全没有对应 key）。也就是说本文档最初发现的"移动端完全不调用字典"这个根问题，在功能面扩大之后**仍然原样存在，规模更大了**。没有使用任何成熟 i18n 框架（next-intl/i18next）。**这是一项明确的后续工作，不建议在下一次会话里顺手补，需要专门排期**（先扩充共享字典覆盖面，再逐屏接入 `t()`），见 03 号文档 §3。
 5. ~~**`embed()` 已定义未使用**~~ **已解决（2026-07 Phase 0）**：`services/analysis.ts` 的 `analyzeProfileForJob()` 已改为 embedding cosine similarity（60%）+ 规则化关键词覆盖率（40%）计算 `overallScore`，LLM 只负责叙述性文案（strengthSummary/gapSummary 等），不再自由发挥打分。新增 `lib/similarity.ts`（`cosineSimilarity`/`keywordCoverage`，均有单测）。具体设计见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md) §3a。
 6. ~~**简历上传链路不完整**~~ **已解决（2026-07 Phase 0）**：新增 `POST /api/profile/resume/upload`（`multipart` + `pdf-parse`），与既有的文本粘贴端点共享同一套 AI 解析+入库逻辑（`parseAndSaveResume`，避免重复实现）。范围仅覆盖 PDF——DOCX 支持需要新依赖（如 `mammoth`），本轮未做，记录为后续候选。
 7. **题库无间隔重复，纯随机/顺序**：`quiz.ts` 的 session 生成逻辑是 `questionIds.sort(() => Math.random() - 0.5)` 或按 `sequenceNumber` 顺序，没有利用 `timesAnswered`/`timesCorrect` 做任何调度优化——学习效率上明显偏离已验证的间隔重复研究结论（见 02 号文档 §3d）。
@@ -54,10 +66,10 @@ harness 架构、三语、全面测试、Banner/Slider、完成后全面文档"�
 
 | 用户指令 | 现状结论 |
 |---|---|
-| 多端打包 | Web 和后端相对成熟，**移动端几乎空白**——多端打包的前提（移动端功能对齐）尚未满足，见 [03-ARCHITECTURE-MULTIPLATFORM-PLAN.md](03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2 的排期建议 |
+| 多端打包 | Web/后端成熟；移动端（Expo/RN）核心五模块已在 Phase 1 补齐（第 1 条），但未在真机/模拟器验证、无图标资产、鸿蒙(RNOH)/微信小程序均未启动——距离"打包上架"还有距离，见 03 号文档 §2 |
 | 竞品/算法调研 | 已完成，见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md)，直接对应本文档 §3 的第 5/7/8 条缺口 |
 | harness 工程架构 | 沿用 Claude Code Agent Harness 思路（CLAUDE.md + docs 地图 + 后续 verify 脚本），不引入新运行时框架，见 03 号文档 §1 |
-| 三语 | 基础设施需要重做（见 §3 第 4 条），见 03 号文档 §3 |
+| 三语 | 字典已去重到 `packages/shared`（第 4 条），但移动端新页面尚未接入、覆盖面不够——完整框架迁移仍是待办，见 03 号文档 §3 |
 | 推送 | 当前完全没有，需求纯新增，见 03 号文档 §5 |
 | Banner/Slider | Landing page 已有静态 Hero，无轮播；需结合 UX 研究（NN/g 数据）设计，见 02 号文档 §5 + 03 号文档 §4 |
 | 全面测试 | E2E 基础不错；单测已在 Phase 0 起步（Vitest + 13 个真实用例，见第 3 条），完整覆盖仍是 Phase 2-3 工作，见 03 号文档 §6 |

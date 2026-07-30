@@ -7,7 +7,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useToast } from '@/components/ui/Toast'
 import { profileApi, jobsApi } from '@/lib/api'
 import { useAuthStore } from '@/lib/store'
-import { CheckCircle, ArrowRight, ArrowLeft, Skip } from 'lucide-react'
+import { CheckCircle, ArrowRight, ArrowLeft } from 'lucide-react'
 
 type Step = 'welcome' | 'language' | 'resume' | 'job' | 'done'
 
