@@ -35,16 +35,16 @@
 
 ## 3. 诚实的现状缺口（按影响排序）
 
-1. **移动端事实上是空的**：`apps/mobile/src` 递归搜索只有一个 `HomeScreen.tsx`（欢迎页+两个跳转按钮），`navigation/` 目录为空。认证、档案、职位、题库、面试——五大核心模块在原生移动端**一个都没有**。`expo-speech`/`expo-av` 依赖已装但未见任何调用。**这意味着在移动端功能对齐 Web 之前，任何"多端打包/上架"都是在打包一个空壳。**
-2. **没有 Git 版本控制**：`git status` 报 `fatal: not a git repository`。没有提交历史、无法回滚、无法开 PR/Code Review、无法接 CI。这是本项目当前风险最高的单点问题，建议作为第一个行动项（不属于本文档的产出范围，需要用户决定是否现在执行 `git init`）。
-3. **无单元测试**：`backend`/`apps/web` 的 `package.json` 均未声明 `vitest`/`jest` 等单测框架，只有 Playwright E2E。E2E 覆盖交互流程，但不适合覆盖算法正确性（评分逻辑、匹配度计算、间隔重复调度等需要单测钉住边界情况）。
-4. **i18n 是硬编码字典，三端不一致**：`apps/web/src/lib/i18n.ts` 是一个手写的 `Record<Lang, Record<string,string>>`，覆盖约 45 个 key，远不够覆盖全部 UI 文案；`apps/mobile/src/screens/HomeScreen.tsx` 甚至**完全没有调用这个字典**，全部字符串硬编码英文——移动端目前对中文/德语用户不可用。没有使用任何成熟 i18n 框架（next-intl/i18next），文案维护会随功能增长迅速失控。
-5. **`embed()` 已定义未使用**：`AIProvider` 接口有 `embed(text): Promise<number[]>`，`.env.example` 也配置了 `EMBEDDING_MODEL=nomic-embed-text`，但 `services/analysis.ts` 的简历-职位匹配度计算**完全依赖单次 LLM 自由发挥打分**（"Return a JSON object... overallScore <0-100>"），没有用到已声明的向量能力。这是本项目"声明了却没接线"的典型例子（详见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md) §3a 的具体改造建议）。
-6. **简历上传链路不完整**：后端注册了 `@fastify/multipart`，`pdf-parse` 也在依赖里，但 `routes/profile.ts` 的 `/api/profile/resume` 端点**只接受 `resumeText` 字符串**，没有文件上传端点把 PDF/DOCX 解析成文本。用户目前只能手动粘贴简历文字。
+1. **移动端事实上是空的**：`apps/mobile/src` 递归搜索只有一个 `HomeScreen.tsx`（欢迎页+两个跳转按钮），`navigation/` 目录为空。认证、档案、职位、题库、面试——五大核心模块在原生移动端**一个都没有**。`expo-speech`/`expo-av` 依赖已装但未见任何调用。**这意味着在移动端功能对齐 Web 之前，任何"多端打包/上架"都是在打包一个空壳。**（仍未解决，是 Phase 1 的核心任务）
+2. ~~**没有 Git 版本控制**~~ **已解决（2026-07 Phase 0）**：已 `git init` 并完成首次提交（`master` 分支）。
+3. ~~**无单元测试**~~ **部分解决（2026-07 Phase 0）**：`backend`/`apps/web` 均已接入 Vitest。当前覆盖面：`lib/similarity.ts`（纯函数，10 个用例）+ `services/analysis.ts`（契约测试，mock AI provider，3 个用例）+ `lib/i18n.ts`（4 个用例）。仍然缺：题库/面试引擎的算法测试（因为对应算法本身还没做，见第 7/8 条）、Web 组件测试、Playwright E2E 未在本轮重新运行验证。
+4. **i18n 是硬编码字典，三端不一致**：`apps/web/src/lib/i18n.ts` 是一个手写的 `Record<Lang, Record<string,string>>`，覆盖约 45 个 key，远不够覆盖全部 UI 文案；`apps/mobile/src/screens/HomeScreen.tsx` 甚至**完全没有调用这个字典**，全部字符串硬编码英文——移动端目前对中文/德语用户不可用。没有使用任何成熟 i18n 框架（next-intl/i18next），文案维护会随功能增长迅速失控。（仍未解决，见 03 号文档 §3）
+5. ~~**`embed()` 已定义未使用**~~ **已解决（2026-07 Phase 0）**：`services/analysis.ts` 的 `analyzeProfileForJob()` 已改为 embedding cosine similarity（60%）+ 规则化关键词覆盖率（40%）计算 `overallScore`，LLM 只负责叙述性文案（strengthSummary/gapSummary 等），不再自由发挥打分。新增 `lib/similarity.ts`（`cosineSimilarity`/`keywordCoverage`，均有单测）。具体设计见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md) §3a。
+6. ~~**简历上传链路不完整**~~ **已解决（2026-07 Phase 0）**：新增 `POST /api/profile/resume/upload`（`multipart` + `pdf-parse`），与既有的文本粘贴端点共享同一套 AI 解析+入库逻辑（`parseAndSaveResume`，避免重复实现）。范围仅覆盖 PDF——DOCX 支持需要新依赖（如 `mammoth`），本轮未做，记录为后续候选。
 7. **题库无间隔重复，纯随机/顺序**：`quiz.ts` 的 session 生成逻辑是 `questionIds.sort(() => Math.random() - 0.5)` 或按 `sequenceNumber` 顺序，没有利用 `timesAnswered`/`timesCorrect` 做任何调度优化——学习效率上明显偏离已验证的间隔重复研究结论（见 02 号文档 §3d）。
 8. **STAR 方法评分是黑箱单一数字**：`interview-engine.ts` 让 LLM 直接吐出 `"starMethodUsage": <0-100>`，没有拆解 S/T/A/R 四个分量、没有具体性/量化程度等可解释的子指标——分数不可复现、用户拿到反馈无法定位具体哪部分没做好。
 9. **面试反馈的措辞有轻微法律/伦理风险**：`recommendation: 'strong_hire' | 'hire' | 'borderline' | 'no_hire'` 这套表述直接照搬了真实招聘评级黑话，容易让用户误以为这是"专业面试官真实判断"而非"AI 教练估计"。建议前端展示时明确标注"这是练习反馈，不代表真实雇主评价"，避免给用户错误的自信或打击（法律风险虽不如税务应用的 StBerG 那么直接，但涉及消费者保护/虚假宣传边界，建议产品侧过一遍措辞）。
-10. **无引擎/Harness 工程纪律**：没有 `CLAUDE.md`、没有 `.claude/` hooks/skills、没有 `npm run verify` 统一入口。本次会话已建立 [CLAUDE.md](../CLAUDE.md) 弥补，但后续验证脚本（typecheck→lint→test）需要单测框架就位后才能真正跑起来。
+10. ~~**无引擎/Harness 工程纪律**~~ **部分解决**：已建立 [CLAUDE.md](../CLAUDE.md) + 本 `docs/` 体系；Vitest 已在 Phase 0 接入两个 workspace（第 3 条）。仍缺：统一的 `npm run verify`（typecheck → lint → test）脚本，以及 `apps/web` 目前没有配置 `eslint`（`next lint` 已存在但未核实规则集是否完整）——建议下一步补上。
 11. **GDPR/隐私面缺失说明**：简历文本、LinkedIn/Xing 爬取结果都是个人数据（Art.4 GDPR），代码里没有看到数据保留期限、删除接口或隐私政策相关逻辑；爬虫功能（`scraper.ts`）抓取第三方社交页面也存在服务条款合规问题（LinkedIn 明确禁止未授权抓取），需要产品/法务侧决策爬虫的合法数据来源边界。
 
 ## 4. 与本次用户指令的映射
@@ -60,7 +60,7 @@ harness 架构、三语、全面测试、Banner/Slider、完成后全面文档"�
 | 三语 | 基础设施需要重做（见 §3 第 4 条），见 03 号文档 §3 |
 | 推送 | 当前完全没有，需求纯新增，见 03 号文档 §5 |
 | Banner/Slider | Landing page 已有静态 Hero，无轮播；需结合 UX 研究（NN/g 数据）设计，见 02 号文档 §5 + 03 号文档 §4 |
-| 全面测试 | E2E 基础不错，单测是最大缺口，见 03 号文档 §6 |
+| 全面测试 | E2E 基础不错；单测已在 Phase 0 起步（Vitest + 13 个真实用例，见第 3 条），完整覆盖仍是 Phase 2-3 工作，见 03 号文档 §6 |
 | 完成后文档 | 本三份文档 + 项目 CLAUDE.md 即为本轮产出 |
 
 ---

@@ -16,11 +16,12 @@ Web 优先，移动端（Expo）功能目前落后于 Web，详见 01 号文档�
 
 - 后端/Web 相对成熟：认证、档案、职位分析、题库、虚拟面试链路均为真实实现（真实 Claude/Ollama
   AI 调用、真实爬虫、真实 bcrypt+JWT），**没有发现 mock/dummy 数据接入用户链路**。
-- 🔴 移动端事实上是空的：`apps/mobile/src` 只有一个欢迎页，核心五大模块尚未实现。
-- 🔴 没有 Git 版本控制——建议尽快 `git init` 并做首次提交，本文档不代为执行。
-- 🔴 无单元测试（仅有 Playwright E2E，7 个 spec，基础尚可）。
-- 🟡 i18n 是手写字典，覆盖不全，移动端完全未接入（英文硬编码）。
-- 🟡 `embed()` 已声明未使用——简历-职位匹配度目前是纯 LLM 自由打分，不可解释、不可复现。
+- 🔴 移动端事实上是空的：`apps/mobile/src` 只有一个欢迎页，核心五大模块尚未实现（Phase 1 待办）。
+- 🟢 Git 版本控制：已 `git init` + 首次提交（2026-07 Phase 0）。
+- 🟡 单元测试：Vitest 已接入 `backend`/`apps/web`（2026-07 Phase 0），13 个真实用例，覆盖尚不全面；Playwright E2E（7 个 spec）未在本轮重新验证。
+- 🟡 i18n 是手写字典，覆盖不全，移动端完全未接入（英文硬编码）（Phase 1/3 待办）。
+- 🟢 `embed()` 已接入：简历-职位匹配度改为 embedding 相似度 + 关键词覆盖率的确定性计算，LLM 只写叙述（2026-07 Phase 0）。
+- 🟢 简历 PDF 上传端点已补全（`POST /api/profile/resume/upload`，2026-07 Phase 0）。
 - 完整清单见 [`docs/01-REQUIREMENTS-AND-AUDIT.md`](docs/01-REQUIREMENTS-AND-AUDIT.md) §3。
 
 ## 核心技术栈
@@ -64,11 +65,17 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
 
 ## 当前工作状态（2026-07）
 
-- 尚无 Git 仓库，尚无分支概念。
-- 本次会话产出：`docs/01`~`03` 三份文档 + 本 `CLAUDE.md`，均为**规划/文档**，未改动任何应用代码。
-- 下一步排期建议见 [`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2
-  （Phase 0 基础设施 → Phase 1 移动端功能对齐 → Phase 2 推送+算法加固 → Phase 3 多端分发+Banner+测试收尾），
-  需要用户确认后再进入实现阶段。
+- Git 仓库已建立（`master` 分支，首次提交 `7af1d44`）。
+- Phase 0（基础设施）进行中，已完成：
+  - `git init` + 首次提交
+  - Vitest 接入 `backend`/`apps/web`（`npm run test` 跑两个 workspace）
+  - `services/analysis.ts` 接入 `embed()`：匹配分数改为 embedding 相似度 + 关键词覆盖率的确定性计算
+  - 新增 `POST /api/profile/resume/upload`（PDF 上传，复用既有解析入库逻辑）
+  - 顺带修复两处发现的既存 bug：`backend/tsconfig.json` 的 `include`/`rootDir` 冲突（阻塞 `tsc` 正常运行）、`analysis.ts` 里一个从未导出过的死 `UserProfile` 类型导入
+- Phase 0 剩余：暂无（Vitest + embed() 接入 + PDF 上传已覆盖 03 号文档 §2 列出的 Phase 0 范围）
+- 下一步排期见 [`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2
+  （Phase 1 移动端功能对齐 → Phase 2 推送+算法加固 → Phase 3 多端分发+Banner+测试收尾），
+  需要用户确认后再进入 Phase 1。
 
 ## 文档地图
 

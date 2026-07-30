@@ -1,5 +1,5 @@
 import { getAIProvider } from './ai'
-import type { UserProfile } from '../db/prisma'
+import { cosineSimilarity, keywordCoverage } from '../lib/similarity'
 
 interface AnalysisInput {
   profileText: string
@@ -35,9 +35,30 @@ export async function analyzeProfileForJob(input: AnalysisInput): Promise<Analys
   const ai = getAIProvider()
   const langInstruction = LANG_INSTRUCTIONS[input.language || 'en'] || LANG_INSTRUCTIONS.en
 
+  // Deterministic base score: embedding cosine similarity blended with rule-based keyword
+  // coverage against the job's stated requirements. The LLM only writes narrative on top of
+  // these computed facts — it no longer invents the headline score itself. See
+  // docs/02-COMPETITOR-ALGORITHM-RESEARCH.md §3a for the rationale.
+  const jobText = [input.jobTitle, input.jobDescription, input.jobRequirements.join(', ')]
+    .filter(Boolean)
+    .join('\n')
+  const [profileEmbedding, jobEmbedding] = await Promise.all([
+    ai.embed(input.profileText),
+    ai.embed(jobText),
+  ])
+  const semanticScore = Math.round(Math.max(0, cosineSimilarity(profileEmbedding, jobEmbedding)) * 100)
+  const coverage = keywordCoverage(input.jobRequirements, input.profileText)
+  // With no stated requirements, keyword coverage has nothing to measure — fall back to the
+  // semantic score alone rather than letting an empty-list ratio of 0 drag the score down.
+  const overallScore = input.jobRequirements.length > 0
+    ? Math.round(semanticScore * 0.6 + coverage.ratio * 100 * 0.4)
+    : semanticScore
+
   const prompt = `You are an expert career coach and talent acquisition specialist.
 
 Analyze this candidate's profile against the job requirements and provide a detailed assessment.
+A separate deterministic system has already computed the overall match score and the requirement
+coverage below — use them as ground truth, do not recompute or contradict them.
 
 CANDIDATE PROFILE:
 ${input.profileText}
@@ -47,17 +68,18 @@ DESCRIPTION: ${input.jobDescription}
 REQUIREMENTS: ${input.jobRequirements.join(', ')}
 ${input.companyDescription ? `COMPANY: ${input.companyDescription}` : ''}
 
+COMPUTED OVERALL MATCH SCORE: ${overallScore}/100
+REQUIREMENTS THE CANDIDATE'S PROFILE ALREADY COVERS: ${coverage.matched.join(', ') || 'none detected'}
+REQUIREMENTS THE CANDIDATE'S PROFILE DOES NOT COVER: ${coverage.missing.join(', ') || 'none'}
+
 Provide your analysis as a JSON object with EXACTLY this structure:
 {
-  "overallScore": <0-100>,
   "technicalFit": <0-100>,
   "culturalFit": <0-100>,
   "experienceFit": <0-100>,
   "strengthSummary": "<2-3 sentence summary of strengths>",
-  "gapSummary": "<2-3 sentence summary of gaps>",
+  "gapSummary": "<2-3 sentence summary of gaps, referencing the uncovered requirements above>",
   "strengthAreas": ["<strength 1>", "<strength 2>", ...],
-  "gapAreas": ["<gap 1>", "<gap 2>", ...],
-  "keywordsToHighlight": ["<keyword>", ...],
   "recommendedFocusAreas": ["<area>", ...],
   "studyPlanSuggestions": ["<suggestion>", ...]
 }
@@ -71,11 +93,21 @@ Return ONLY the JSON object, no other text.`
     maxTokens: 2000,
   })
 
+  let llmResult: Pick<AnalysisResult,
+    'technicalFit' | 'culturalFit' | 'experienceFit' | 'strengthSummary' | 'gapSummary' |
+    'strengthAreas' | 'recommendedFocusAreas' | 'studyPlanSuggestions'>
   try {
     const cleaned = response.replace(/```json\n?|\n?```/g, '').trim()
-    return JSON.parse(cleaned) as AnalysisResult
+    llmResult = JSON.parse(cleaned)
   } catch {
     throw new Error('Failed to parse AI analysis response')
+  }
+
+  return {
+    ...llmResult,
+    overallScore,
+    gapAreas: coverage.missing,
+    keywordsToHighlight: coverage.matched,
   }
 }
 
