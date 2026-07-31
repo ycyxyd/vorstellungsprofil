@@ -15,7 +15,16 @@ type Feedback = {
   summaryText: string
   recommendation: string
   languageFeedback: { fluencyScore: number; vocabularyScore: number; clarityScore: number; suggestions: string[] }
-  contentFeedback: { relevanceScore: number; specificityScore: number; starMethodUsage: number; missedKeywords: string[] }
+  contentFeedback: {
+    relevanceScore: number; specificityScore: number; starMethodUsage: number; missedKeywords: string[]
+    fillerWordCount: number
+    starBreakdown: {
+      situation: { present: boolean; specific: boolean }
+      task: { present: boolean; clear: boolean }
+      action: { present: boolean; ownContribution: boolean }
+      result: { present: boolean; quantified: boolean }
+    }
+  }
 }
 type Session = {
   id: string; title: string; status: string; transcript: Turn[]
@@ -135,10 +144,25 @@ export default function InterviewSessionPage() {
               </div>
             )}
 
-            <div className="grid md:grid-cols-3 gap-4 mb-6">
+            <div className="grid md:grid-cols-3 gap-4 mb-4">
               <MiniScore label="Fluency" value={fb.languageFeedback.fluencyScore} />
               <MiniScore label="Relevance" value={fb.contentFeedback.relevanceScore} />
               <MiniScore label="STAR Method" value={fb.contentFeedback.starMethodUsage} />
+            </div>
+
+            <div className="card mb-6">
+              <h2 className="font-bold text-lg mb-3 flex items-center gap-2"><Star size={18} /> STAR Method Breakdown</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <StarCheck label="Situation" sub="Specific context" checks={[fb.contentFeedback.starBreakdown.situation.present, fb.contentFeedback.starBreakdown.situation.specific]} />
+                <StarCheck label="Task" sub="Clear objective" checks={[fb.contentFeedback.starBreakdown.task.present, fb.contentFeedback.starBreakdown.task.clear]} />
+                <StarCheck label="Action" sub="Your contribution" checks={[fb.contentFeedback.starBreakdown.action.present, fb.contentFeedback.starBreakdown.action.ownContribution]} />
+                <StarCheck label="Result" sub="Quantified outcome" checks={[fb.contentFeedback.starBreakdown.result.present, fb.contentFeedback.starBreakdown.result.quantified]} />
+              </div>
+              {fb.contentFeedback.fillerWordCount > 0 && (
+                <p className="text-xs text-gray-400 mt-4">
+                  {fb.contentFeedback.fillerWordCount} filler word{fb.contentFeedback.fillerWordCount === 1 ? '' : 's'} detected across your answers (e.g. "um", "like", "basically").
+                </p>
+              )}
             </div>
 
             <div className="flex gap-3 justify-center">
@@ -242,6 +266,22 @@ function MiniScore({ label, value }: { label: string; value: number }) {
       <div className="text-xs text-gray-400 mt-1">{label}</div>
       <div className="mt-2 h-1.5 bg-gray-100 rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${value >= 80 ? 'bg-green-400' : value >= 60 ? 'bg-yellow-400' : 'bg-red-400'}`} style={{ width: `${value}%` }} />
+      </div>
+    </div>
+  )
+}
+
+function StarCheck({ label, sub, checks }: { label: string; sub: string; checks: [boolean, boolean] }) {
+  return (
+    <div className="bg-gray-50 rounded-xl p-3">
+      <p className="font-semibold text-gray-800">{label}</p>
+      <p className="text-xs text-gray-400 mb-2">{sub}</p>
+      <div className="flex gap-1.5">
+        {checks.map((present, i) => (
+          <span key={i} className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${present ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-400'}`}>
+            {present ? '✓' : '·'}
+          </span>
+        ))}
       </div>
     </div>
   )

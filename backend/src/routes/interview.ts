@@ -5,6 +5,7 @@ import { requireAuth, checkFreeInterviewLimit, incrementInterviewCount } from '.
 import { generateInterviewerQuestion, evaluateInterviewSession } from '../services/interview-engine'
 import { j, parseInterviewSession } from '../lib/json'
 import { withTimeout } from '../lib/timeout'
+import { computeStarMethodUsage, computeTimeManagement, countSessionFillerWords } from '../lib/interview-metrics'
 import type { VirtualInterviewer, ConversationTurn } from '@interviewace/shared'
 
 const CreateSessionSchema = z.object({
@@ -208,16 +209,31 @@ export async function interviewRoutes(app: FastifyInstance) {
         45000
       )
     } catch {
+      // The LLM call failed, but the deterministic metrics don't depend on it — compute those for
+      // real rather than stubbing everything, and only placeholder the parts that genuinely
+      // require language understanding.
+      const fallbackTimeManagement = computeTimeManagement(transcript)
+      const fallbackFillerCount = countSessionFillerWords(transcript, session.language)
+      const emptyStarBreakdown = {
+        situation: { present: false, specific: false },
+        task: { present: false, clear: false },
+        action: { present: false, ownContribution: false },
+        result: { present: false, quantified: false },
+      }
       feedback = {
         overallScore: 65,
         strengths: [{ area: 'Communication', detail: 'You engaged with the interview process' }],
         improvements: [{ area: 'Depth', detail: 'Provide more specific examples in future responses' }],
         missedOpportunities: [],
-        timeManagement: { averageAnswerDuration: 120, tooShortAnswers: 0, tooLongAnswers: 0, recommendation: 'Aim for 2-3 minutes per answer' },
+        timeManagement: { ...fallbackTimeManagement, recommendation: 'Aim for 2-3 minutes per answer' },
         languageFeedback: { language: session.language, fluencyScore: 70, vocabularyScore: 70, clarityScore: 70, suggestions: [] },
-        contentFeedback: { relevanceScore: 65, specificityScore: 60, starMethodUsage: 50, keywordsUsed: [], missedKeywords: [] },
+        contentFeedback: {
+          relevanceScore: 65, specificityScore: 60,
+          starMethodUsage: computeStarMethodUsage(emptyStarBreakdown), starBreakdown: emptyStarBreakdown,
+          fillerWordCount: fallbackFillerCount, keywordsUsed: [], missedKeywords: [],
+        },
         recommendation: 'hire',
-        summaryText: 'Interview evaluation could not be fully processed. This is a preliminary score.',
+        summaryText: 'Interview evaluation could not be fully processed by AI. This is a preliminary score based on partial data — please retry for a full assessment.',
       }
     }
 

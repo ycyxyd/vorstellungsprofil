@@ -24,6 +24,8 @@ model User {
   quizSessions         QuizSession[]
   interviewSessions    InterviewSession[]
   weeklyInterviewCount WeeklyInterviewCount[]
+  questionReviewStates QuestionReviewState[]
+  pushSubscriptions    PushSubscription[]
 }
 
 model UserProfile {
@@ -109,7 +111,27 @@ model InterviewQuestion {
   isPublic                 Boolean    @default(false)
   createdAt                DateTime   @default(now())
 
-  quizAnswers QuizAnswer[]
+  quizAnswers  QuizAnswer[]
+  reviewStates QuestionReviewState[]
+}
+
+// Per-(user, question) spaced-repetition state — deliberately NOT stored on InterviewQuestion
+// itself, since questions can be shared/public (isPublic=true) and answered by many users; each
+// user needs their own independent review schedule for the same question.
+// See docs/02-COMPETITOR-ALGORITHM-RESEARCH.md §3d.
+model QuestionReviewState {
+  id           String            @id @default(cuid())
+  userId       String
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId   String
+  question     InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  easeFactor   Float             @default(2.5)
+  intervalDays Int               @default(0)
+  repetitions  Int               @default(0)
+  nextReviewAt DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@unique([userId, questionId])
 }
 
 model QuizSession {
@@ -164,6 +186,22 @@ model InterviewSession {
   transcript              String    @default("[]")
   createdAt               DateTime  @default(now())
   completedAt             DateTime?
+}
+
+// A registered push endpoint for one user on one device/browser. `platform` distinguishes the two
+// delivery paths: Expo's push service for the mobile app (token = Expo push token string) vs.
+// the Web Push protocol for the browser (subscription = full PushSubscription JSON incl. keys).
+// See docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md §5.
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform     String   // "expo" | "web"
+  token        String?  // Expo push token, when platform = "expo"
+  subscription String?  // JSON-serialized PushSubscription (endpoint + keys), when platform = "web"
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, platform, token])
 }
 
 model WeeklyInterviewCount {

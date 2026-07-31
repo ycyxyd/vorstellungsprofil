@@ -17,7 +17,15 @@ type Feedback = {
   summaryText: string
   recommendation: string
   languageFeedback: { fluencyScore: number }
-  contentFeedback: { relevanceScore: number; starMethodUsage: number }
+  contentFeedback: {
+    relevanceScore: number; starMethodUsage: number; fillerWordCount: number
+    starBreakdown: {
+      situation: { present: boolean; specific: boolean }
+      task: { present: boolean; clear: boolean }
+      action: { present: boolean; ownContribution: boolean }
+      result: { present: boolean; quantified: boolean }
+    }
+  }
 }
 type Session = {
   id: string; title: string; status: string; transcript: Turn[]
@@ -129,6 +137,21 @@ export default function InterviewSessionScreen() {
           <MiniScore label="STAR Method" value={fb.contentFeedback.starMethodUsage} />
         </View>
 
+        <Card>
+          <Text style={styles.cardTitle}>⭐ STAR Method Breakdown</Text>
+          <View style={styles.starGrid}>
+            <StarCheck label="Situation" checks={[fb.contentFeedback.starBreakdown.situation.present, fb.contentFeedback.starBreakdown.situation.specific]} />
+            <StarCheck label="Task" checks={[fb.contentFeedback.starBreakdown.task.present, fb.contentFeedback.starBreakdown.task.clear]} />
+            <StarCheck label="Action" checks={[fb.contentFeedback.starBreakdown.action.present, fb.contentFeedback.starBreakdown.action.ownContribution]} />
+            <StarCheck label="Result" checks={[fb.contentFeedback.starBreakdown.result.present, fb.contentFeedback.starBreakdown.result.quantified]} />
+          </View>
+          {fb.contentFeedback.fillerWordCount > 0 && (
+            <Text style={styles.fillerNote}>
+              {fb.contentFeedback.fillerWordCount} filler word{fb.contentFeedback.fillerWordCount === 1 ? '' : 's'} detected (e.g. "um", "like").
+            </Text>
+          )}
+        </Card>
+
         <View style={styles.rowGap}>
           <Button title="Practice Again" onPress={() => router.push('/interview')} />
           <Button title="Study Questions" variant="secondary" onPress={() => router.push('/quiz')} />
@@ -172,6 +195,21 @@ export default function InterviewSessionScreen() {
         </View>
       ) : null}
     </KeyboardAvoidingView>
+  )
+}
+
+function StarCheck({ label, checks }: { label: string; checks: [boolean, boolean] }) {
+  return (
+    <View style={styles.starItem}>
+      <Text style={styles.starItemLabel}>{label}</Text>
+      <View style={styles.starDots}>
+        {checks.map((present, i) => (
+          <View key={i} style={[styles.starDot, present && styles.starDotActive]}>
+            <Text style={[styles.starDotText, present && styles.starDotTextActive]}>{present ? '✓' : '·'}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
   )
 }
 
@@ -219,5 +257,14 @@ const styles = StyleSheet.create({
   miniScoreCard: { flex: 1, alignItems: 'center' },
   miniScoreValue: { fontSize: 20, fontWeight: '800', color: colors.text },
   miniScoreLabel: { fontSize: 11, color: colors.textFaint, marginTop: 2 },
+  starGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  starItem: { width: '47%', backgroundColor: '#f8fafc', borderRadius: radius.md, padding: spacing.sm },
+  starItemLabel: { fontWeight: '600', fontSize: 12, color: colors.text, marginBottom: spacing.xs },
+  starDots: { flexDirection: 'row', gap: spacing.xs },
+  starDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
+  starDotActive: { backgroundColor: colors.successBg },
+  starDotText: { fontSize: 10, color: colors.textFaint },
+  starDotTextActive: { color: colors.success, fontWeight: '700' },
+  fillerNote: { fontSize: 11, color: colors.textFaint, marginTop: spacing.sm },
   rowGap: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', marginTop: spacing.md },
 })

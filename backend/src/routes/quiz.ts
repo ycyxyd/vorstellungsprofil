@@ -4,8 +4,39 @@ import { requireAuth } from '../middleware/auth'
 import { getAIProvider } from '../services/ai'
 import { j, parseQuestion } from '../lib/json'
 import { withTimeout } from '../lib/timeout'
+import { aiScoreToQuality, DEFAULT_REVIEW_STATE, scheduleNextReview } from '../lib/spaced-repetition'
 
 const FREE_LIMIT = parseInt(process.env.FREE_QUIZ_QUESTIONS_LIMIT || '100')
+
+function shuffle<T>(arr: T[]): T[] {
+  return [...arr].sort(() => Math.random() - 0.5)
+}
+
+// Orders candidate questions for a "random" quiz session by spaced-repetition priority instead of
+// pure chance: questions due for review first, then never-seen questions, then questions the user
+// already knows well and isn't due to revisit yet — each tier internally shuffled.
+// See docs/02-COMPETITOR-ALGORITHM-RESEARCH.md §3d.
+async function prioritizeForReview(userId: string, questionIds: string[]): Promise<string[]> {
+  if (questionIds.length === 0) return []
+  const now = new Date()
+  const states = await prisma.questionReviewState.findMany({
+    where: { userId, questionId: { in: questionIds } },
+    select: { questionId: true, nextReviewAt: true },
+  })
+  const nextReviewByQuestion = new Map(states.map(s => [s.questionId, s.nextReviewAt]))
+
+  const due: string[] = []
+  const unseen: string[] = []
+  const notDue: string[] = []
+  for (const id of questionIds) {
+    const nextReviewAt = nextReviewByQuestion.get(id)
+    if (nextReviewAt === undefined) unseen.push(id)
+    else if (nextReviewAt <= now) due.push(id)
+    else notDue.push(id)
+  }
+
+  return [...shuffle(due), ...shuffle(unseen), ...shuffle(notDue)]
+}
 
 export async function quizRoutes(app: FastifyInstance) {
   app.get('/api/quiz/questions', { preHandler: [requireAuth] }, async (request, reply) => {
@@ -82,7 +113,7 @@ export async function quizRoutes(app: FastifyInstance) {
 
     let questionIds = allQuestions.map(q => q.id)
     if (mode === 'random') {
-      questionIds = questionIds.sort(() => Math.random() - 0.5)
+      questionIds = await prioritizeForReview(userId, questionIds)
     }
     questionIds = questionIds.slice(0, effectiveCount)
 
@@ -167,10 +198,22 @@ export async function quizRoutes(app: FastifyInstance) {
       },
     })
 
+    const existingState = await prisma.questionReviewState.findUnique({
+      where: { userId_questionId: { userId, questionId } },
+      select: { easeFactor: true, intervalDays: true, repetitions: true },
+    })
+    const nextState = scheduleNextReview(existingState ?? DEFAULT_REVIEW_STATE, aiScoreToQuality(aiScore))
+    await prisma.questionReviewState.upsert({
+      where: { userId_questionId: { userId, questionId } },
+      update: nextState,
+      create: { userId, questionId, ...nextState },
+    })
+
     return reply.send({
       answer,
       correctSampleAnswer: question.sampleAnswer,
       tips: j.parse(question.tips, []),
+      nextReviewAt: nextState.nextReviewAt,
       sessionProgress: {
         answered: updatedSession.answeredQuestions,
         total: updatedSession.totalQuestions,

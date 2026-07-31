@@ -99,10 +99,25 @@ export interface LanguageFeedback {
   notableErrors?: string[]
 }
 
+// Structured behavioral-interview rubric (Situation/Task/Action/Result), replacing a single
+// opaque 0-100 "starMethodUsage" guess with the actual components a rubric-based evaluator would
+// check — see docs/02-COMPETITOR-ALGORITHM-RESEARCH.md §3b (grounded in Schmidt & Hunter's
+// structured-interview validity research). The LLM judges each boolean (this still requires
+// language understanding); starMethodUsage itself is then derived deterministically by counting
+// how many of the 8 flags are true, not asked of the LLM directly.
+export interface STARBreakdown {
+  situation: { present: boolean; specific: boolean }
+  task: { present: boolean; clear: boolean }
+  action: { present: boolean; ownContribution: boolean }   // "I did X", not "we did X"
+  result: { present: boolean; quantified: boolean }
+}
+
 export interface ContentFeedback {
   relevanceScore: number
   specificityScore: number
-  starMethodUsage: number     // 0-100, how well STAR method was used
+  starMethodUsage: number     // 0-100, DERIVED from starBreakdown — see computeStarMethodUsage()
+  starBreakdown: STARBreakdown
+  fillerWordCount: number     // deterministic count from transcript text, not LLM-judged
   keywordsUsed: string[]
   missedKeywords: string[]
 }

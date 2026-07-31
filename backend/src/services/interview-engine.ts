@@ -1,5 +1,6 @@
 import { getAIProvider } from './ai'
-import type { VirtualInterviewer, ConversationTurn } from '@interviewace/shared'
+import type { VirtualInterviewer, ConversationTurn, STARBreakdown } from '@interviewace/shared'
+import { computeStarMethodUsage, computeTimeManagement, countSessionFillerWords } from '../lib/interview-metrics'
 
 const INTERVIEWER_PERSONAS: Record<string, string> = {
   hr: `You are an HR recruiter conducting an initial interview. You focus on:
@@ -123,6 +124,18 @@ Ask your next question.`
   })
 }
 
+interface LLMEvaluation {
+  overallScore: number
+  strengths: Array<{ area: string; detail: string; example?: string }>
+  improvements: Array<{ area: string; detail: string; example?: string }>
+  missedOpportunities: string[]
+  timeManagementRecommendation: string
+  languageFeedback: { fluencyScore: number; vocabularyScore: number; clarityScore: number; suggestions: string[] }
+  contentFeedback: { relevanceScore: number; specificityScore: number; starBreakdown: STARBreakdown; keywordsUsed: string[]; missedKeywords: string[] }
+  recommendation: string
+  summaryText: string
+}
+
 export async function evaluateInterviewSession(params: {
   transcript: ConversationTurn[]
   jobTitle: string
@@ -136,16 +149,11 @@ export async function evaluateInterviewSession(params: {
   missedOpportunities: string[]
   timeManagement: { averageAnswerDuration: number; tooShortAnswers: number; tooLongAnswers: number; recommendation: string }
   languageFeedback: { language: string; fluencyScore: number; vocabularyScore: number; clarityScore: number; suggestions: string[] }
-  contentFeedback: { relevanceScore: number; specificityScore: number; starMethodUsage: number; keywordsUsed: string[]; missedKeywords: string[] }
+  contentFeedback: { relevanceScore: number; specificityScore: number; starMethodUsage: number; starBreakdown: STARBreakdown; fillerWordCount: number; keywordsUsed: string[]; missedKeywords: string[] }
   recommendation: string
   summaryText: string
 }> {
   const ai = getAIProvider()
-
-  const candidateAnswers = params.transcript
-    .filter(t => t.speaker === 'candidate')
-    .map(t => t.text)
-    .join('\n---\n')
 
   const fullTranscript = params.transcript
     .map(t => `[${t.speaker.toUpperCase()}]: ${t.text}`)
@@ -157,7 +165,12 @@ export async function evaluateInterviewSession(params: {
     zh: '请用中文提供反馈。',
   }
 
-  const prompt = `You are an expert interview coach. Analyze this interview and provide detailed feedback.
+  // Note what this prompt deliberately does NOT ask for: exact answer timing (we have the real
+  // timestamps — see computeTimeManagement below) and a single starMethodUsage number (derived
+  // from the boolean rubric below instead of guessed directly). See
+  // docs/02-COMPETITOR-ALGORITHM-RESEARCH.md §3b/3c for why.
+  const prompt = `You are an expert interview coach trained in structured behavioral interviewing.
+Analyze this interview and provide detailed feedback.
 
 ROLE: ${params.jobTitle} at ${params.companyName}
 CANDIDATE PROFILE: ${params.candidateProfile.slice(0, 500)}
@@ -167,20 +180,19 @@ ${fullTranscript.slice(0, 8000)}
 
 ${langMap[params.language] || langMap.en}
 
+For each behavioral answer, judge the STAR rubric strictly: "present" means the component is there
+at all; the second flag (specific/clear/ownContribution/quantified) only counts if it clears a
+meaningfully higher bar (e.g. "quantified" requires an actual number or measurable outcome, not
+just "it went well").
+
 Provide analysis as JSON with EXACTLY this structure:
 {
   "overallScore": <0-100>,
   "strengths": [{"area": "string", "detail": "string", "example": "quote from transcript"}],
   "improvements": [{"area": "string", "detail": "string", "example": "quote from transcript"}],
   "missedOpportunities": ["things candidate should have mentioned but didn't"],
-  "timeManagement": {
-    "averageAnswerDuration": <estimated seconds>,
-    "tooShortAnswers": <count>,
-    "tooLongAnswers": <count>,
-    "recommendation": "string"
-  },
+  "timeManagementRecommendation": "<1-2 sentence advice about answer pacing>",
   "languageFeedback": {
-    "language": "${params.language}",
     "fluencyScore": <0-100>,
     "vocabularyScore": <0-100>,
     "clarityScore": <0-100>,
@@ -189,7 +201,12 @@ Provide analysis as JSON with EXACTLY this structure:
   "contentFeedback": {
     "relevanceScore": <0-100>,
     "specificityScore": <0-100>,
-    "starMethodUsage": <0-100>,
+    "starBreakdown": {
+      "situation": {"present": <bool>, "specific": <bool>},
+      "task": {"present": <bool>, "clear": <bool>},
+      "action": {"present": <bool>, "ownContribution": <bool>},
+      "result": {"present": <bool>, "quantified": <bool>}
+    },
     "keywordsUsed": ["string"],
     "missedKeywords": ["string"]
   },
@@ -206,5 +223,21 @@ Return ONLY the JSON.`
   })
 
   const cleaned = response.replace(/```json\n?|\n?```/g, '').trim()
-  return JSON.parse(cleaned)
+  const llm: LLMEvaluation = JSON.parse(cleaned)
+
+  const timeManagement = computeTimeManagement(params.transcript)
+  const fillerWordCount = countSessionFillerWords(params.transcript, params.language)
+  const starMethodUsage = computeStarMethodUsage(llm.contentFeedback.starBreakdown)
+
+  return {
+    overallScore: llm.overallScore,
+    strengths: llm.strengths,
+    improvements: llm.improvements,
+    missedOpportunities: llm.missedOpportunities,
+    timeManagement: { ...timeManagement, recommendation: llm.timeManagementRecommendation },
+    languageFeedback: { language: params.language, ...llm.languageFeedback },
+    contentFeedback: { ...llm.contentFeedback, starMethodUsage, fillerWordCount },
+    recommendation: llm.recommendation,
+    summaryText: llm.summaryText,
+  }
 }

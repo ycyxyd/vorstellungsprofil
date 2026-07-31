@@ -44,12 +44,18 @@
 2. ~~**没有 Git 版本控制**~~ **已解决（2026-07 Phase 0）**：已 `git init` 并完成首次提交（`master` 分支）。
 3. ~~**无单元测试**~~ **部分解决（2026-07 Phase 0）**：`backend`/`apps/web` 均已接入 Vitest。当前覆盖面：`lib/similarity.ts`（纯函数，10 个用例）+ `services/analysis.ts`（契约测试，mock AI provider，3 个用例）+ `lib/i18n.ts`（4 个用例）。仍然缺：题库/面试引擎的算法测试（因为对应算法本身还没做，见第 7/8 条）、Web 组件测试、Playwright E2E 未在本轮重新运行验证。
    **意外收获**：`apps/web` 此前从未跑过 `tsc --noEmit`（同样是"没有 verify 脚本"的后果），Phase 1 顺手跑了一次，
-   揪出两个真实的既存 bug：`onboarding/page.tsx` 从 `lucide-react` 导入了一个不存在的图标 `Skip`（已删除，
-   该图标从未被实际渲染，是死代码，修复零风险）；`components/ui/Toast.tsx` 的 `ToastContext.Provider` 因为
-   `apps/web/node_modules/@types/react` 被解析到 `19.2.17` 这个有已知类型定义问题的补丁版本（`ReactPortal`
-   与 `ReactNode` 类型自相矛盾）而报错——**这不是我们代码的问题，是上游 `@types/react` 补丁版本的 bug**，
-   试过 React 19 的 `<Context>` 简写语法也无法绕过，正确修复需要锁定/升级 `@types/react` 到无此问题的版本，
-   本轮未做（避免在未充分验证的情况下改动全仓库依赖解析），记录为后续待办。
+   揪出两个真实的既存 bug：(1) `onboarding/page.tsx` 从 `lucide-react` 导入了一个不存在的图标 `Skip`——
+   已删除，该图标从未被实际渲染，是死代码，修复零风险。(2) `components/ui/Toast.tsx` 的
+   `ToastContext.Provider` 报 `ReactPortal`/`ReactNode` 类型自相矛盾——**排查过程记录**：先怀疑是
+   `@types/react` 补丁版本坏了，升级到当时最新的 `19.2.18` 未解决；再怀疑是文件里裸用全局
+   `React.ReactNode`（没有显式 `import` `React`）导致解析到旧式 ambient 类型路径，改成显式
+   `import type { ReactNode }` 后问题依旧存在；试过 React 19 的 `<Context>` 简写语法替代
+   `.Provider` 也无法绕过。**结论：这是 `@types/react` 19.x 与 TypeScript 5.9.3 之间关于全局
+   JSX 命名空间 `ElementType` 解析的深层不兼容，不是本项目代码或某个可疑补丁版本能单独解释的**，
+   已尝试两种独立的代码修复方向均未成功，超出本轮排查范围，记录为后续待办（可能需要等上游修复，
+   或改造成不经过 `Context.Provider`/`<Context>` JSX 校验路径的写法，比如把 provider 逻辑拆成
+   显式返回 `React.createElement` 调用）。不影响运行时（Next.js 的 SWC 构建不做这层类型检查），
+   纯粹是 `tsc --noEmit` 这一验证步骤会报错。
 4. **i18n 是硬编码字典，三端不一致** —— **部分解决，诚实说明**：字典本身已去重（2026-07 Phase 1），从 `apps/web/src/lib/i18n.ts` 移到 `packages/shared/src/i18n.ts`，Web 端改为从共享包重新导出。**但本轮新建的全部移动端页面（登录/注册/Dashboard/Profile/Jobs/Quiz/Interview 共 14 个文件）依旧是英文硬编码，没有接入这个字典**——覆盖面也不够（共享字典约 45 个 key，移动端新增的 Domain/面试官角色/优先级等文案完全没有对应 key）。也就是说本文档最初发现的"移动端完全不调用字典"这个根问题，在功能面扩大之后**仍然原样存在，规模更大了**。没有使用任何成熟 i18n 框架（next-intl/i18next）。**这是一项明确的后续工作，不建议在下一次会话里顺手补，需要专门排期**（先扩充共享字典覆盖面，再逐屏接入 `t()`），见 03 号文档 §3。
 5. ~~**`embed()` 已定义未使用**~~ **已解决（2026-07 Phase 0）**：`services/analysis.ts` 的 `analyzeProfileForJob()` 已改为 embedding cosine similarity（60%）+ 规则化关键词覆盖率（40%）计算 `overallScore`，LLM 只负责叙述性文案（strengthSummary/gapSummary 等），不再自由发挥打分。新增 `lib/similarity.ts`（`cosineSimilarity`/`keywordCoverage`，均有单测）。具体设计见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md) §3a。
 6. ~~**简历上传链路不完整**~~ **已解决（2026-07 Phase 0）**：新增 `POST /api/profile/resume/upload`（`multipart` + `pdf-parse`），与既有的文本粘贴端点共享同一套 AI 解析+入库逻辑（`parseAndSaveResume`，避免重复实现）。范围仅覆盖 PDF——DOCX 支持需要新依赖（如 `mammoth`），本轮未做，记录为后续候选。
