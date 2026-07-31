@@ -5,6 +5,7 @@
 > 1. 需求 SSOT + 代码现状审计：[`docs/01-REQUIREMENTS-AND-AUDIT.md`](docs/01-REQUIREMENTS-AND-AUDIT.md)
 > 2. 竞品与核心算法调研：[`docs/02-COMPETITOR-ALGORITHM-RESEARCH.md`](docs/02-COMPETITOR-ALGORITHM-RESEARCH.md)
 > 3. 架构与多端扩展方案：[`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md)
+> 4. 部署与分发就绪度：[`docs/04-DEPLOYMENT-AND-DISTRIBUTION.md`](docs/04-DEPLOYMENT-AND-DISTRIBUTION.md)
 
 ## 项目定位
 
@@ -18,10 +19,18 @@ Web 优先，移动端（Expo）功能目前落后于 Web，详见 01 号文档�
   AI 调用、真实爬虫、真实 bcrypt+JWT），**没有发现 mock/dummy 数据接入用户链路**。
 - 🟢 移动端（Expo/RN）核心五模块已实现（2026-07 Phase 1）：认证、Dashboard、Profile、Jobs、Quiz、Interview，`tsc --noEmit` 全量清零。**未在真机/模拟器实测**（本环境无 iOS/Android 模拟器），无 App 图标资产，无 PDF 上传（Web 有）。
 - 🟢 Git 版本控制：已 `git init` + 首次提交（2026-07 Phase 0）。
-- 🟡 单元测试：Vitest 已接入 `backend`/`apps/web`（2026-07 Phase 0），13 个真实用例，覆盖尚不全面；Playwright E2E（7 个 spec）未在本轮重新验证。
+- 🟡 单元测试：Vitest 已接入 `backend`/`apps/web`，49 个真实用例（`npm run verify` 跑 typecheck + 全部单测）；Playwright E2E（7 个 spec）未在本轮重新验证。
 - 🟡 i18n 字典已去重到 `packages/shared`（2026-07 Phase 1），但移动端全部新页面仍是英文硬编码、未接入 `t()`——字典覆盖面也不够。这是明确的后续待办，不要误以为已解决。
 - 🟢 `embed()` 已接入：简历-职位匹配度改为 embedding 相似度 + 关键词覆盖率的确定性计算，LLM 只写叙述（2026-07 Phase 0）。
 - 🟢 简历 PDF 上传端点已补全（`POST /api/profile/resume/upload`，2026-07 Phase 0，仅 Web 已接线）。
+- 🟢 算法加固（2026-07 Phase 2）：面试答题时长/填充词改为确定性计算（不再让 LLM"估计"）、
+  STAR 拆成 8 项 rubric（分数由 rubric 推导）、题库接入 SM-2 间隔重复调度。
+- 🟢 推送通知（2026-07 Phase 2）：Expo（移动）+ Web Push（VAPID）双通道，未配置真实凭据时
+  返回 503 + 配置指引，**不伪造成功**。
+- 🔴 **monorepo 内 React 18（移动端/RN）与 React 19（Web）并存**，导致 Web 组件测试无法渲染、
+  `apps/web` 的 `tsc --noEmit` 稳定报一个 `Toast.tsx` 已知错误。**这不是新回归**，
+  根因分析与已尝试过的修复见 01 号文档 §3 第 12 条。因此 `npm run verify` 的 typecheck
+  只覆盖 `backend` 和 `apps/mobile`。
 - 完整清单见 [`docs/01-REQUIREMENTS-AND-AUDIT.md`](docs/01-REQUIREMENTS-AND-AUDIT.md) §3。
 
 ## 核心技术栈
@@ -41,6 +50,7 @@ Web 优先，移动端（Expo）功能目前落后于 Web，详见 01 号文档�
 
 ```bash
 npm install              # 根目录 workspace 安装
+npm run verify            # 标准验证入口：typecheck(backend+mobile) → 全部单测。提交前必跑
 npm run dev               # 并发启动 backend(:4000) + web(:3000)
 npm run dev:mobile        # Expo
 npm run db:push           # Prisma db push（当前 SQLite）
@@ -84,17 +94,38 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
   - `tsc --noEmit` 全量清零
   - **未做**：真机/模拟器运行验证（环境无模拟器）、简历 PDF 上传（需要新依赖 `expo-document-picker`）、
     App 图标/启动图资产、`onboarding` 引导页、移动端 i18n 实际接入
-- 下一步见 [`docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md`](docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md) §2
-  （Phase 2 推送+算法加固 → Phase 3 多端分发+Banner+测试收尾），建议先用真机/模拟器实测 Phase 1 成果
-  再继续往下推进。
+- Phase 2（推送 + 算法加固）：已完成——
+  - `lib/interview-metrics.ts`：答题时长从真实 `ConversationTurn` 时间戳算（旧 prompt 让 LLM"估计"
+    秒数，它根本没有这个信息）；填充词按语言规则统计（注意 JS 的 `\b` 只认 ASCII，德语 `ähm`
+    需要显式 lookaround，中文用子串匹配）
+  - STAR 拆成 8 项布尔 rubric，`starMethodUsage` 由 rubric 推导；Web/移动端结果页都已展示拆解
+  - `lib/spaced-repetition.ts`：SM-2 调度；新增 `QuestionReviewState`（按 user+question 建模，
+    因为公开题库多人共用，各自的复习进度必须独立）；随机模式改为"到期→未做过→未到期"排序
+  - 推送：`PushSubscription` 模型 + `services/push.ts`（Expo/Web 双通道、自动清理失效端点）
+    + `services/notifications.ts`（4 个触发点）+ `routes/notifications.ts`
+    （订阅/退订/状态 + 受 `NOTIFICATIONS_CRON_SECRET` 保护的调度入口）
+- Phase 3（分发就绪 + Banner/Slider + 收尾）：已完成——
+  - `FeatureShowcase`：按 NN/g 研究做成**手动切换的 Tab 展示，默认不自动播放**
+    （自动轮播第 2 页之后互动率 <0.5%，且会造成 banner blindness）；开启自动播放时
+    遵循 prefers-reduced-motion、hover 暂停、每 3 词 1 秒节奏；完整 WAI-ARIA tabs 语义
+  - `apps/mobile/eas.json` + `app.json` 补全（Android `POST_NOTIFICATIONS` 权限、iOS 加密声明、
+    notifications/secure-store 插件）
+  - 面试反馈补上"这是练习反馈，不代表真实雇主判断"免责说明（Web + 移动端）
+  - 新增 `npm run verify` 统一验证入口
+- **下一步建议**（按优先级）：
+  1. **真机/模拟器实测移动端**——这是最大的未验证风险，五大模块从未真正运行过
+  2. 解决 React 18/19 冲突（见"诚实的现状"最后一条），否则 Web 组件测试一直做不了
+  3. 移动端 i18n 接入 + 扩充共享字典（三语是产品承诺，目前移动端只有英文）
+  4. 上线前清单见 [`docs/04-DEPLOYMENT-AND-DISTRIBUTION.md`](docs/04-DEPLOYMENT-AND-DISTRIBUTION.md) §6
 
 ## 文档地图
 
 | 文档 | 用途 |
 |---|---|
-| `docs/01-REQUIREMENTS-AND-AUDIT.md` | 需求 SSOT + 代码现状审计 |
-| `docs/02-COMPETITOR-ALGORITHM-RESEARCH.md` | 竞品与核心算法调研（含理论依据） |
-| `docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md` | 架构、多端扩展（含鸿蒙/微信小程序结论）、推送、i18n、Banner/Slider、测试策略 |
+| `docs/01-REQUIREMENTS-AND-AUDIT.md` | 需求 SSOT + 代码现状审计（含 12 项缺口的解决状态） |
+| `docs/02-COMPETITOR-ALGORITHM-RESEARCH.md` | 竞品与核心算法调研（含理论依据：结构化面试效度、间隔重复、NN/g 轮播研究等） |
+| `docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md` | 架构、多端扩展（含鸿蒙 RNOH/微信小程序结论）、推送、i18n、Banner/Slider、测试策略 |
+| `docs/04-DEPLOYMENT-AND-DISTRIBUTION.md` | 部署与分发：各平台真实就绪度、必须由人完成的账号/资产/决策、上线检查清单 |
 
 ---
 **Maintained by**: AI Development Team · Last updated: 2026-07

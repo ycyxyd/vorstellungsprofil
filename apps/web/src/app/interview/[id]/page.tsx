@@ -103,6 +103,13 @@ export default function InterviewSessionPage() {
               </div>
               <h1 className="text-3xl font-bold text-gray-900">{fb.overallScore}/100</h1>
               <p className="text-gray-500 mt-1 capitalize">{fb.recommendation.replace('_', ' ')}</p>
+              {/* The recommendation labels mirror real hiring-panel vocabulary, so state plainly
+                  that this is practice feedback — users should not read it as a real employer's
+                  verdict on their employability. */}
+              <p className="text-xs text-gray-400 mt-3 max-w-md mx-auto">
+                This is AI practice feedback to help you prepare — not an assessment by a real
+                employer, and not a prediction of any hiring outcome.
+              </p>
             </div>
 
             <div className="card mb-4">

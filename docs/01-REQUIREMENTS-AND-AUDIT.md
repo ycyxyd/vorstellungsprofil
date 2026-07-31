@@ -54,7 +54,7 @@
 6. ~~**简历上传链路不完整**~~ **已解决（2026-07 Phase 0）**：新增 `POST /api/profile/resume/upload`（`multipart` + `pdf-parse`），与既有的文本粘贴端点共享同一套 AI 解析+入库逻辑（`parseAndSaveResume`，避免重复实现）。范围仅覆盖 PDF——DOCX 支持需要新依赖（如 `mammoth`），本轮未做，记录为后续候选。
 7. **题库无间隔重复，纯随机/顺序**：`quiz.ts` 的 session 生成逻辑是 `questionIds.sort(() => Math.random() - 0.5)` 或按 `sequenceNumber` 顺序，没有利用 `timesAnswered`/`timesCorrect` 做任何调度优化——学习效率上明显偏离已验证的间隔重复研究结论（见 02 号文档 §3d）。
 8. **STAR 方法评分是黑箱单一数字**：`interview-engine.ts` 让 LLM 直接吐出 `"starMethodUsage": <0-100>`，没有拆解 S/T/A/R 四个分量、没有具体性/量化程度等可解释的子指标——分数不可复现、用户拿到反馈无法定位具体哪部分没做好。
-9. **面试反馈的措辞有轻微法律/伦理风险**：`recommendation: 'strong_hire' | 'hire' | 'borderline' | 'no_hire'` 这套表述直接照搬了真实招聘评级黑话，容易让用户误以为这是"专业面试官真实判断"而非"AI 教练估计"。建议前端展示时明确标注"这是练习反馈，不代表真实雇主评价"，避免给用户错误的自信或打击（法律风险虽不如税务应用的 StBerG 那么直接，但涉及消费者保护/虚假宣传边界，建议产品侧过一遍措辞）。
+9. ~~**面试反馈的措辞有轻微法律/伦理风险**~~ **已处理（2026-07 Phase 3）**：`recommendation: 'strong_hire' | 'hire' | 'borderline' | 'no_hire'` 直接照搬了真实招聘评级黑话，容易让用户误以为这是"专业面试官真实判断"而非"AI 教练估计"——对求职者可能造成不必要的打击或错误的自信。Web 与移动端的面试结果页现已在评级下方明确标注"这是 AI 练习反馈，不是真实雇主的评价，也不预测任何录用结果"。**注意**：该免责声明目前是英文硬编码，与移动端其它文案一样待接入 i18n（见第 4 条）；措辞本身建议产品/法务侧再过一遍。
 10. ~~**无引擎/Harness 工程纪律**~~ **部分解决**：已建立 [CLAUDE.md](../CLAUDE.md) + 本 `docs/` 体系；Vitest 已在 Phase 0 接入两个 workspace（第 3 条）。仍缺：统一的 `npm run verify`（typecheck → lint → test）脚本，以及 `apps/web` 目前没有配置 `eslint`（`next lint` 已存在但未核实规则集是否完整）——建议下一步补上。
 11. **GDPR/隐私面缺失说明**：简历文本、LinkedIn/Xing 爬取结果都是个人数据（Art.4 GDPR），代码里没有看到数据保留期限、删除接口或隐私政策相关逻辑；爬虫功能（`scraper.ts`）抓取第三方社交页面也存在服务条款合规问题（LinkedIn 明确禁止未授权抓取），需要产品/法务侧决策爬虫的合法数据来源边界。
 12. **🔴 monorepo 内 React 18 与 React 19 并存（Phase 2 定位到的结构性问题，尚未解决）**：

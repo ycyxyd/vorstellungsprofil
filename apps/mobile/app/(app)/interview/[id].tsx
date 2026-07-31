@@ -98,6 +98,12 @@ export default function InterviewSessionScreen() {
         </View>
         <Text style={styles.scoreHeadline}>{fb.overallScore}/100</Text>
         <Text style={styles.recommendation}>{fb.recommendation.replace(/_/g, ' ')}</Text>
+        {/* Practice feedback, not an employer's verdict — see the web results screen for the
+            same disclaimer and the reasoning behind it. */}
+        <Text style={styles.disclaimer}>
+          This is AI practice feedback to help you prepare — not an assessment by a real employer,
+          and not a prediction of any hiring outcome.
+        </Text>
 
         <Card>
           <Text style={styles.cardTitle}>Overall Assessment</Text>
@@ -247,7 +253,8 @@ const styles = StyleSheet.create({
   },
   gradeText: { fontSize: 36, fontWeight: '800', color: colors.success },
   scoreHeadline: { fontSize: 28, fontWeight: '800', color: colors.text, textAlign: 'center', marginTop: spacing.sm },
-  recommendation: { textAlign: 'center', color: colors.textMuted, textTransform: 'capitalize', marginBottom: spacing.md },
+  recommendation: { textAlign: 'center', color: colors.textMuted, textTransform: 'capitalize', marginBottom: spacing.sm },
+  disclaimer: { textAlign: 'center', color: colors.textFaint, fontSize: 11, lineHeight: 16, marginBottom: spacing.md, paddingHorizontal: spacing.md },
   cardTitle: { fontWeight: '700', fontSize: 15, color: colors.text, marginBottom: spacing.sm },
   bodyText: { fontSize: 13, color: colors.text, lineHeight: 20 },
   listItem: { marginBottom: spacing.sm },

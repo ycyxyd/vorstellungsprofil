@@ -2,7 +2,13 @@
 
 > 承接 [01-REQUIREMENTS-AND-AUDIT.md](01-REQUIREMENTS-AND-AUDIT.md)（现状审计）与
 > [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md)（算法依据）。
-> 本文档只产出规划，**不包含代码改动**——按本轮会话约定，代码实现留到下一步、经确认后再排期执行。
+>
+> **⚠️ 本文档写于代码实现之前，是规划稿。Phase 0-3 现已全部执行完毕**，
+> 实际落地情况与本文档规划有出入的地方，**以 [01 号文档](01-REQUIREMENTS-AND-AUDIT.md) §3 的
+> 缺口状态和 [04 号文档](04-DEPLOYMENT-AND-DISTRIBUTION.md) 的真实就绪度为准**。
+> 本文档保留原样作为决策依据记录（为什么这么排期、为什么选这个技术方案）。
+> 主要出入：§3 的 i18n 框架迁移（next-intl/i18next）**未执行**，只做了字典去重；
+> §6 提到的 Web 组件测试**做不了**，原因见 01 号文档 §3 第 12 条。
 
 ## 1. Harness Engineering 基础架构
 
