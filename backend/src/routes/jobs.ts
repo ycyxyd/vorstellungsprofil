@@ -6,6 +6,7 @@ import { extractCompanyInfo } from '../services/scraper'
 import { analyzeProfileForJob, generateInterviewQuestions } from '../services/analysis'
 import { j, parseJobTarget, parseUserProfile } from '../lib/json'
 import { withTimeout } from '../lib/timeout'
+import { notifyJobAnalysisReady } from '../services/notifications'
 
 const CreateJobSchema = z.object({
   title: z.string().min(2),
@@ -237,4 +238,8 @@ async function runAnalysis(jobId: string, userId: string) {
       studyPlanSuggestions: j.str(result.studyPlanSuggestions),
     },
   })
+
+  // This analysis runs detached from the request that triggered it, so the user has likely
+  // navigated away by the time it lands — exactly the case push notifications exist for.
+  await notifyJobAnalysisReady(userId, job.title, jobId).catch(() => { /* push is best-effort */ })
 }

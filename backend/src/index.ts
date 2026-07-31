@@ -13,6 +13,7 @@ import { profileRoutes } from './routes/profile'
 import { jobRoutes } from './routes/jobs'
 import { quizRoutes } from './routes/quiz'
 import { interviewRoutes } from './routes/interview'
+import { notificationRoutes } from './routes/notifications'
 
 const app = Fastify({
   logger: process.env.NODE_ENV !== 'production'
@@ -39,6 +40,7 @@ async function main() {
   await app.register(jobRoutes)
   await app.register(quizRoutes)
   await app.register(interviewRoutes)
+  await app.register(notificationRoutes)
 
   app.get('/health', () => ({
     status: 'ok',

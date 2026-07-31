@@ -6,7 +6,8 @@ import { AuthGuard } from '@/components/ui/AuthGuard'
 import { PageLoader, LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useToast } from '@/components/ui/Toast'
 import { profileApi } from '@/lib/api'
-import { User, Link2, FileText, CheckCircle, Upload } from 'lucide-react'
+import { registerForWebPush } from '@/lib/push'
+import { User, Link2, FileText, CheckCircle, Upload, Bell } from 'lucide-react'
 
 type Profile = {
   resumeText?: string
@@ -35,6 +36,8 @@ function ProfileContent() {
   const [resumeText, setResumeText] = useState('')
   const [parsingResume, setParsingResume] = useState(false)
   const [activeTab, setActiveTab] = useState<'resume' | 'links'>('resume')
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushEnabled, setPushEnabled] = useState(false)
 
   useEffect(() => {
     profileApi.get()
@@ -74,6 +77,23 @@ function ProfileContent() {
     } finally { setParsingResume(false) }
   }
 
+  const enablePush = async () => {
+    setPushBusy(true)
+    try {
+      const result = await registerForWebPush()
+      if (result.status === 'registered') {
+        setPushEnabled(true)
+        toast('success', 'Notifications enabled for this browser')
+      } else if (result.status === 'denied') {
+        toast('warning', 'Notifications blocked. Enable them in your browser settings to get reminders.')
+      } else {
+        toast('warning', result.reason)
+      }
+    } catch {
+      toast('error', 'Could not enable notifications')
+    } finally { setPushBusy(false) }
+  }
+
   const importFromUrl = async () => {
     if (!importUrl.trim()) { toast('warning', 'Please enter a URL'); return }
     setImporting(true)
@@ -110,6 +130,26 @@ function ProfileContent() {
             <p className="text-gray-500 text-sm mt-1">
               The more detail you provide, the better your AI interview prep will be
             </p>
+          </div>
+
+          {/* Notifications */}
+          <div className="card mb-6">
+            <h2 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+              <Bell size={18} /> Notifications
+            </h2>
+            <p className="text-sm text-gray-500 mb-3">
+              Get reminded when your fit analysis is ready, your weekly interview resets, and when
+              quiz questions are due for review.
+            </p>
+            <button
+              onClick={enablePush}
+              disabled={pushBusy || pushEnabled}
+              className={pushEnabled ? 'btn-secondary flex items-center gap-2' : 'btn-primary flex items-center gap-2'}
+            >
+              {pushEnabled
+                ? <><CheckCircle size={16} /> Notifications enabled</>
+                : pushBusy ? <><LoadingSpinner size={16} /> Enabling…</> : <><Bell size={16} /> Enable notifications</>}
+            </button>
           </div>
 
           {/* Import from URL */}

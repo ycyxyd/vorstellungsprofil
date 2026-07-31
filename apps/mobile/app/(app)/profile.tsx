@@ -7,6 +7,7 @@ import { InlineBanner } from '../../src/components/InlineBanner'
 import { ChipGroup } from '../../src/components/ChipGroup'
 import { PageLoader } from '../../src/components/LoadingSpinner'
 import { profileApi } from '../../src/lib/api'
+import { registerForPush } from '../../src/lib/push'
 import { useAuthStore } from '../../src/lib/store'
 import { colors, radius, spacing } from '../../src/lib/theme'
 
@@ -39,6 +40,8 @@ export default function ProfileScreen() {
   const [parsing, setParsing] = useState(false)
   const [importing, setImporting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushEnabled, setPushEnabled] = useState(false)
   const [message, setMessage] = useState<{ kind: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
   useEffect(() => {
@@ -80,6 +83,24 @@ export default function ProfileScreen() {
     } finally { setImporting(false) }
   }
 
+  const enablePush = async () => {
+    setPushBusy(true)
+    setMessage(null)
+    try {
+      const result = await registerForPush()
+      if (result.status === 'registered') {
+        setPushEnabled(true)
+        setMessage({ kind: 'success', text: 'Notifications enabled for this device.' })
+      } else if (result.status === 'denied') {
+        setMessage({ kind: 'warning', text: 'Notifications are blocked. Enable them in your device settings to get reminders.' })
+      } else {
+        setMessage({ kind: 'warning', text: result.reason })
+      }
+    } catch {
+      setMessage({ kind: 'error', text: 'Could not enable notifications. Please try again.' })
+    } finally { setPushBusy(false) }
+  }
+
   const saveLinks = async () => {
     setSaving(true)
     setMessage(null)
@@ -115,6 +136,21 @@ export default function ProfileScreen() {
       </View>
 
       {message && <InlineBanner kind={message.kind} message={message.text} />}
+
+      <Card style={styles.importCard}>
+        <Text style={styles.cardTitle}>Notifications</Text>
+        <Text style={styles.cardDesc}>
+          Get reminded when your fit analysis is ready, your weekly interview resets, and when quiz
+          questions are due for review.
+        </Text>
+        <Button
+          title={pushEnabled ? '✓ Notifications enabled' : pushBusy ? 'Enabling…' : 'Enable notifications'}
+          variant={pushEnabled ? 'secondary' : 'primary'}
+          onPress={enablePush}
+          loading={pushBusy}
+          disabled={pushEnabled}
+        />
+      </Card>
 
       <Card style={styles.importCard}>
         <Text style={styles.cardTitle}>Import from Social Profile</Text>
