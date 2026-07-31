@@ -126,6 +126,8 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
 | `docs/02-COMPETITOR-ALGORITHM-RESEARCH.md` | 竞品与核心算法调研（含理论依据：结构化面试效度、间隔重复、NN/g 轮播研究等） |
 | `docs/03-ARCHITECTURE-MULTIPLATFORM-PLAN.md` | 架构、多端扩展（含鸿蒙 RNOH/微信小程序结论）、推送、i18n、Banner/Slider、测试策略 |
 | `docs/04-DEPLOYMENT-AND-DISTRIBUTION.md` | 部署与分发：各平台真实就绪度、必须由人完成的账号/资产/决策、上线检查清单 |
+| `docs/05-TEST-REPORT-2026-07.md` | 全面测试报告：对真实运行实例的测试结果、发现的 2 个缺陷及根因、**明确的未验证清单** |
+| `docs/06-LOCAL-TESTING-GUIDE.md` | **本地怎么跑起来**：Web/Android 模拟器/iOS(Mac)/真机 Expo Go 的分步操作；鸿蒙与小程序为何"现在没东西可测" |
 
 ---
 **Maintained by**: AI Development Team · Last updated: 2026-07

@@ -15,3 +15,5 @@ Thumbs.db
 playwright-report/
 test-results/
 coverage/
+.expo-bundle-check/
+.expo/

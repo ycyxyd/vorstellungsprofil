@@ -40,7 +40,17 @@
    - 实现认证（登录/注册）、Dashboard、Profile（简历粘贴+社交链接导入）、Jobs（列表/新建/详情）、Quiz（刷题+测验模式）、Interview（创建向导+多轮对话+结果报告）——五大核心模块与 Web 的 API 契约逐一核对，字段名/端点完全一致
    - 新增 `src/lib/store.ts`：zustand + `expo-secure-store` 持久化适配器（SecureStore 读取是异步的，Web 版直接用 `localStorage` 同步读取的 `AuthGuard` 模式在这里不能直接照搬，改用 `persist.hasHydrated()`/`onFinishHydration` 官方 API）
    - `tsc --noEmit` 全量清零
-   - **仍未做**（记录为后续待办，不在本轮范围）：简历 PDF 文件上传（需要新依赖 `expo-document-picker`，Web 端的粘贴文本方式已可用）、真机/模拟器实际运行验证（本环境没有 iOS/Android 模拟器，只做到类型检查级别，UI 视觉效果未肉眼确认）、App 图标/启动图资源（`assets/` 目录为空，需要真实设计资产，上架前必须补齐）、`onboarding` 引导页（Web 有，移动端注册后直接进 Dashboard）
+   - **2026-07-31 补充：打包验证已通过**（`npm run bundle:check --workspace=apps/mobile`），
+     产出 2.61 MB bundle + 10 个资源文件。这一步**揪出了 3 个类型检查完全查不到的致命缺失依赖**
+     （`expo-notifications`/`expo-device` 声明了但没装、`expo-status-bar` 和 `expo-linking`
+     是 `expo-router` 的必需 peer 依赖但没人声明）——**任何一个都会让 App 一启动就崩**。
+     这坐实了一件事：**`tsc` 通过 ≠ 能跑**，它只验证类型，不验证包是否真的在磁盘上。
+     已把 `bundle:check` 固化为 npm script，改依赖后应当跑一次。
+   - **仍未做**（记录为后续待办）：真机/模拟器实际运行（本环境无模拟器，
+     **打包能过只证明"构建期没问题"，不证明运行期 UI 正常**——渲染崩溃、布局错位、
+     交互失效这类问题只有真跑起来才会暴露）、简历 PDF 文件上传（需要 `expo-document-picker`）、
+     App 图标/启动图资源（`assets/` 为空，上架前必须补齐）、`onboarding` 引导页
+   - 本机环境实测结论与上手步骤见 [`06-LOCAL-TESTING-GUIDE.md`](06-LOCAL-TESTING-GUIDE.md)
 2. ~~**没有 Git 版本控制**~~ **已解决（2026-07 Phase 0）**：已 `git init` 并完成首次提交（`master` 分支）。
 3. ~~**无单元测试**~~ **部分解决（2026-07 Phase 0）**：`backend`/`apps/web` 均已接入 Vitest。当前覆盖面：`lib/similarity.ts`（纯函数，10 个用例）+ `services/analysis.ts`（契约测试，mock AI provider，3 个用例）+ `lib/i18n.ts`（4 个用例）。仍然缺：题库/面试引擎的算法测试（因为对应算法本身还没做，见第 7/8 条）、Web 组件测试、Playwright E2E 未在本轮重新运行验证。
    **意外收获**：`apps/web` 此前从未跑过 `tsc --noEmit`（同样是"没有 verify 脚本"的后果），Phase 1 顺手跑了一次，
