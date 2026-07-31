@@ -46,16 +46,9 @@
    **意外收获**：`apps/web` 此前从未跑过 `tsc --noEmit`（同样是"没有 verify 脚本"的后果），Phase 1 顺手跑了一次，
    揪出两个真实的既存 bug：(1) `onboarding/page.tsx` 从 `lucide-react` 导入了一个不存在的图标 `Skip`——
    已删除，该图标从未被实际渲染，是死代码，修复零风险。(2) `components/ui/Toast.tsx` 的
-   `ToastContext.Provider` 报 `ReactPortal`/`ReactNode` 类型自相矛盾——**排查过程记录**：先怀疑是
-   `@types/react` 补丁版本坏了，升级到当时最新的 `19.2.18` 未解决；再怀疑是文件里裸用全局
-   `React.ReactNode`（没有显式 `import` `React`）导致解析到旧式 ambient 类型路径，改成显式
-   `import type { ReactNode }` 后问题依旧存在；试过 React 19 的 `<Context>` 简写语法替代
-   `.Provider` 也无法绕过。**结论：这是 `@types/react` 19.x 与 TypeScript 5.9.3 之间关于全局
-   JSX 命名空间 `ElementType` 解析的深层不兼容，不是本项目代码或某个可疑补丁版本能单独解释的**，
-   已尝试两种独立的代码修复方向均未成功，超出本轮排查范围，记录为后续待办（可能需要等上游修复，
-   或改造成不经过 `Context.Provider`/`<Context>` JSX 校验路径的写法，比如把 provider 逻辑拆成
-   显式返回 `React.createElement` 调用）。不影响运行时（Next.js 的 SWC 构建不做这层类型检查），
-   纯粹是 `tsc --noEmit` 这一验证步骤会报错。
+   `ToastContext.Provider` 报 `ReactNode` 类型自相矛盾。**Phase 2 已定位到真正根因（见下方第 12 条）**：
+   这是 monorepo 里 React 18 / React 19 并存导致的类型解析冲突，不是 Toast.tsx 自身的问题。
+   不影响运行时（Next.js 的 SWC 构建不做这层类型检查），纯粹是 `tsc --noEmit` 会报错。
 4. **i18n 是硬编码字典，三端不一致** —— **部分解决，诚实说明**：字典本身已去重（2026-07 Phase 1），从 `apps/web/src/lib/i18n.ts` 移到 `packages/shared/src/i18n.ts`，Web 端改为从共享包重新导出。**但本轮新建的全部移动端页面（登录/注册/Dashboard/Profile/Jobs/Quiz/Interview 共 14 个文件）依旧是英文硬编码，没有接入这个字典**——覆盖面也不够（共享字典约 45 个 key，移动端新增的 Domain/面试官角色/优先级等文案完全没有对应 key）。也就是说本文档最初发现的"移动端完全不调用字典"这个根问题，在功能面扩大之后**仍然原样存在，规模更大了**。没有使用任何成熟 i18n 框架（next-intl/i18next）。**这是一项明确的后续工作，不建议在下一次会话里顺手补，需要专门排期**（先扩充共享字典覆盖面，再逐屏接入 `t()`），见 03 号文档 §3。
 5. ~~**`embed()` 已定义未使用**~~ **已解决（2026-07 Phase 0）**：`services/analysis.ts` 的 `analyzeProfileForJob()` 已改为 embedding cosine similarity（60%）+ 规则化关键词覆盖率（40%）计算 `overallScore`，LLM 只负责叙述性文案（strengthSummary/gapSummary 等），不再自由发挥打分。新增 `lib/similarity.ts`（`cosineSimilarity`/`keywordCoverage`，均有单测）。具体设计见 [02-COMPETITOR-ALGORITHM-RESEARCH.md](02-COMPETITOR-ALGORITHM-RESEARCH.md) §3a。
 6. ~~**简历上传链路不完整**~~ **已解决（2026-07 Phase 0）**：新增 `POST /api/profile/resume/upload`（`multipart` + `pdf-parse`），与既有的文本粘贴端点共享同一套 AI 解析+入库逻辑（`parseAndSaveResume`，避免重复实现）。范围仅覆盖 PDF——DOCX 支持需要新依赖（如 `mammoth`），本轮未做，记录为后续候选。
@@ -64,6 +57,31 @@
 9. **面试反馈的措辞有轻微法律/伦理风险**：`recommendation: 'strong_hire' | 'hire' | 'borderline' | 'no_hire'` 这套表述直接照搬了真实招聘评级黑话，容易让用户误以为这是"专业面试官真实判断"而非"AI 教练估计"。建议前端展示时明确标注"这是练习反馈，不代表真实雇主评价"，避免给用户错误的自信或打击（法律风险虽不如税务应用的 StBerG 那么直接，但涉及消费者保护/虚假宣传边界，建议产品侧过一遍措辞）。
 10. ~~**无引擎/Harness 工程纪律**~~ **部分解决**：已建立 [CLAUDE.md](../CLAUDE.md) + 本 `docs/` 体系；Vitest 已在 Phase 0 接入两个 workspace（第 3 条）。仍缺：统一的 `npm run verify`（typecheck → lint → test）脚本，以及 `apps/web` 目前没有配置 `eslint`（`next lint` 已存在但未核实规则集是否完整）——建议下一步补上。
 11. **GDPR/隐私面缺失说明**：简历文本、LinkedIn/Xing 爬取结果都是个人数据（Art.4 GDPR），代码里没有看到数据保留期限、删除接口或隐私政策相关逻辑；爬虫功能（`scraper.ts`）抓取第三方社交页面也存在服务条款合规问题（LinkedIn 明确禁止未授权抓取），需要产品/法务侧决策爬虫的合法数据来源边界。
+12. **🔴 monorepo 内 React 18 与 React 19 并存（Phase 2 定位到的结构性问题，尚未解决）**：
+    `apps/mobile` 依赖 React Native 0.74（Expo SDK 51），锁定 **React 18.2.0**；`apps/web` 用
+    Next.js 15 + **React 19**。npm workspace 提升（hoisting）的结果是：仓库根 `node_modules/react`
+    = 18.2.0、`node_modules/@types/react` = 18.2.79（被移动端拉上去的），而 `react-dom` = 19、
+    `@types/react-dom` = 19 也在根目录，`apps/web/node_modules` 里嵌套了 react 19 / @types/react 19。
+    **两个可观测的后果**：
+    - **Web 组件测试跑不起来**：Vitest 从 `apps/web` 解析时拿到嵌套的 react@19，但根目录的
+      react-dom@19 内部 `require('react')` 会向上解析到根目录的 react@18，运行时报
+      `TypeError: Cannot read properties of undefined (reading 'S')`（React 19 的 react-dom
+      读不到 React 18 的 internals）。因此本轮**只能写不依赖 DOM 渲染的纯逻辑测试**
+      （`lib/carousel-timing.ts` 的排期算法已覆盖），`FeatureShowcase` 组件的
+      无障碍契约（tab 语义/方向键/不自动播放）**暂时无法用自动化测试钉住**，只能靠人工验证。
+    - **`tsc --noEmit` 在 `Toast.tsx` 报错**（第 3 条提到的那个）：根目录 `@types/react-dom@19`
+      内部 `import 'react'` 向上解析到根目录 `@types/react@18`，于是全局 `React.ReactNode`（v18，
+      不含 `bigint`）与 web 自己 import 的 `ReactNode`（v19，含 `bigint`）不是同一个类型。
+      **排查记录**：升级 `@types/react` 到 19.2.18、改用显式 `import type { ReactNode }`、
+      改用 React 19 的 `<Context>` 简写语法、在 `apps/web/tsconfig.json` 里设 `typeRoots` 限制
+      自动引入、给 `react` 加 `paths` 映射——逐一试过，最接近的一次让报错从"ReactPortal 缺 children"
+      变成"bigint 不可赋值给 ReactNode"（进一步证实是 18/19 版本差异），但都没能彻底消除。
+      这些临时配置**已全部回退**，避免留下看起来有用实则无效的配置噪音。
+    **建议的根治方向**（都需要产品/技术侧拍板，工程上不宜擅自决定）：(a) 把移动端升级到
+    Expo SDK 52+/React Native 0.76+，让两端 React 大版本对齐；(b) 或改用 pnpm（其
+    `node_modules` 布局天然隔离各 workspace 的依赖版本，不存在这种提升冲突）；
+    (c) 或把 web 与 mobile 拆成两个独立仓库。在此之前，**web 侧的 `tsc --noEmit` 会稳定报这一个
+    已知错误，不要误判为新引入的回归**。运行时不受影响（Next.js 用 SWC 编译，不做这层类型检查）。
 
 ## 4. 与本次用户指令的映射
 

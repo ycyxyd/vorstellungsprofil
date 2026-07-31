@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useAuthStore } from '@/lib/store'
+import { FeatureShowcase } from '@/components/ui/FeatureShowcase'
+import { SHOWCASE_SLIDES } from '@/lib/showcase-slides'
 
 export default function HomePage() {
   const { isAuthenticated } = useAuthStore()
@@ -50,6 +52,10 @@ export default function HomePage() {
           </Link>
         </div>
       </section>
+
+      {/* Manually-controlled showcase (no autoplay by default) — the main CTA above stays visible
+          regardless of which panel is selected, per docs/02 §5. */}
+      <FeatureShowcase slides={SHOWCASE_SLIDES} />
 
       <section id="features" className="max-w-6xl mx-auto px-8 pb-24 grid md:grid-cols-3 gap-6">
         {[
