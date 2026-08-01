@@ -141,6 +141,7 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
 | `docs/05-TEST-REPORT-2026-07.md` | 全面测试报告：对真实运行实例的测试结果、发现的 2 个缺陷及根因、**明确的未验证清单** |
 | `docs/06-LOCAL-TESTING-GUIDE.md` | **本地怎么跑起来**：Web/Android 模拟器/iOS(Mac)/真机 Expo Go 的分步操作；鸿蒙与小程序为何"现在没东西可测" |
 | `docs/07-DIGITAL-HUMAN-INTERVIEWER-ARCHITECTURE.md` | **数字人面试官选型决策**：对话层(Gemini Live/OpenAI Realtime) vs 形象层(客户端3D/云端/自建GPU)三条路线、**成本测算与定价冲突（§4 必读）**、执行顺序 |
+| `docs/08-OAUTH-AND-CLIENT-AVATAR-ARCHITECTURE.md` | **OAuth 选型**（为何必须放 Fastify 而非 Auth.js；Apple 强制、LinkedIn 战略级、不建议 Facebook）+ **客户端 3D 数字人**（一份 Web 实现 + WebView 复用；口型与对话层的关键矛盾）+ **4 个必做 Spike** |
 
 ---
 **Maintained by**: AI Development Team · Last updated: 2026-07
