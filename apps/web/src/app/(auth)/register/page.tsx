@@ -7,7 +7,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { authApi } from '@/lib/api'
-import { useAuthStore } from '@/lib/store'
+import { useAuthStore, useAppStore } from '@/lib/store'
 
 const schema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -26,6 +26,7 @@ const languages = [
 export default function RegisterPage() {
   const router = useRouter()
   const { setAuth } = useAuthStore()
+  const setLanguage = useAppStore(s => s.setLanguage)
   const [error, setError] = useState('')
 
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Form>({
@@ -38,6 +39,10 @@ export default function RegisterPage() {
       setError('')
       const res = await authApi.register(data)
       setAuth(res.data.user as Parameters<typeof setAuth>[0], res.data.token)
+      // The language picked here was only ever sent to the backend User record; the UI reads
+      // useAppStore, which stayed on its 'en' default — so choosing 中文 still showed English on
+      // the very next screen. Apply it locally too.
+      setLanguage(data.language)
       router.push('/onboarding')
     } catch (e: unknown) {
       const err = e as { response?: { data?: { error?: string } } }

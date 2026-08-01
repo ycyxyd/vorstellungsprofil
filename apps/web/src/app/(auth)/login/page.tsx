@@ -7,7 +7,8 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { authApi } from '@/lib/api'
-import { useAuthStore } from '@/lib/store'
+import { useAuthStore, useAppStore } from '@/lib/store'
+import type { Language } from '@interviewace/shared'
 
 const schema = z.object({
   email: z.string().email('Invalid email'),
@@ -18,6 +19,7 @@ type Form = z.infer<typeof schema>
 export default function LoginPage() {
   const router = useRouter()
   const { setAuth } = useAuthStore()
+  const setLanguage = useAppStore(s => s.setLanguage)
   const [error, setError] = useState('')
 
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Form>({
@@ -28,7 +30,11 @@ export default function LoginPage() {
     try {
       setError('')
       const res = await authApi.login(data.email, data.password)
-      setAuth(res.data.user as Parameters<typeof setAuth>[0], res.data.token)
+      const user = res.data.user as Parameters<typeof setAuth>[0]
+      setAuth(user, res.data.token)
+      // Restore the language saved on the account, so signing in on a new device does not drop
+      // the user back to English.
+      if (user?.language) setLanguage(user.language as Language)
       router.push('/dashboard')
     } catch (e: unknown) {
       const err = e as { response?: { data?: { error?: string } } }

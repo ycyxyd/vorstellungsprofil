@@ -1,6 +1,18 @@
 # InterviewAce — 项目指南（2026-07 首次建档）
 
-> **本文档是本项目的第一份 `CLAUDE.md`**。此前项目没有任何工程纪律文档、没有 Git 版本控制。
+> ## 🚨 本项目是真实要上线的商业产品（2026-08-02 产品负责人确认）
+>
+> **不是原型、不是演示、不是练习。** 所有代码按可直接上生产的标准写：
+> 真实的服务集成、真实的错误处理、真实的安全与合规、真实的成本核算。
+>
+> 具体要求：
+> - **安全不能"以后再补"**：认证/鉴权/输入校验/速率限制/密钥管理从第一版就要对
+> - **错误语义要对**：客户端输入错误必须 4xx，不能报 500（本项目曾因此踩坑，见 05 号文档 §2）
+> - **GDPR**：简历、面试录音、社交档案抓取结果都是个人数据，新功能先确认保留期限与删除路径
+> - **成本先于代码**：接入按量计费服务（LLM/语音/**数字人**）前必须先算单用户成本并与定价对账。
+>   **当前已发现一个此类冲突，见 [`docs/07`](docs/07-DIGITAL-HUMAN-INTERVIEWER-ARCHITECTURE.md) §4**
+> - **诚实汇报**：`tsc` 通过 ≠ 能跑。声称可用前必须实际运行；做不到就写"未验证"并说明原因
+>
 > 开始任何工作前请先读：
 > 1. 需求 SSOT + 代码现状审计：[`docs/01-REQUIREMENTS-AND-AUDIT.md`](docs/01-REQUIREMENTS-AND-AUDIT.md)
 > 2. 竞品与核心算法调研：[`docs/02-COMPETITOR-ALGORITHM-RESEARCH.md`](docs/02-COMPETITOR-ALGORITHM-RESEARCH.md)
@@ -128,6 +140,7 @@ npx playwright test       # E2E（配置见 playwright.config.ts）
 | `docs/04-DEPLOYMENT-AND-DISTRIBUTION.md` | 部署与分发：各平台真实就绪度、必须由人完成的账号/资产/决策、上线检查清单 |
 | `docs/05-TEST-REPORT-2026-07.md` | 全面测试报告：对真实运行实例的测试结果、发现的 2 个缺陷及根因、**明确的未验证清单** |
 | `docs/06-LOCAL-TESTING-GUIDE.md` | **本地怎么跑起来**：Web/Android 模拟器/iOS(Mac)/真机 Expo Go 的分步操作；鸿蒙与小程序为何"现在没东西可测" |
+| `docs/07-DIGITAL-HUMAN-INTERVIEWER-ARCHITECTURE.md` | **数字人面试官选型决策**：对话层(Gemini Live/OpenAI Realtime) vs 形象层(客户端3D/云端/自建GPU)三条路线、**成本测算与定价冲突（§4 必读）**、执行顺序 |
 
 ---
 **Maintained by**: AI Development Team · Last updated: 2026-07

@@ -2,11 +2,19 @@
 
 import Link from 'next/link'
 import { useAuthStore } from '@/lib/store'
+import { useHydrated } from '@/lib/useHydrated'
 import { FeatureShowcase } from '@/components/ui/FeatureShowcase'
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher'
 import { SHOWCASE_SLIDES } from '@/lib/showcase-slides'
 
 export default function HomePage() {
-  const { isAuthenticated } = useAuthStore()
+  const token = useAuthStore(s => s.token)
+  const hydrated = useHydrated()
+  // The auth token lives in persisted storage, so it is absent during SSR and present right after
+  // hydration. Deciding the nav on it before hydration is what produced the runtime hydration
+  // error ("server rendered HTML didn't match the client"). Render the logged-out nav — which is
+  // what the server can actually know — until the client has mounted.
+  const showDashboardLink = hydrated && !!token
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-primary-900 via-primary-800 to-accent-600 text-white">
@@ -15,10 +23,8 @@ export default function HomePage() {
           Interview<span className="text-primary-200">Ace</span>
         </div>
         <div className="flex items-center gap-4">
-          <div className="flex gap-2 text-sm text-primary-200">
-            <span>EN</span><span>/</span><span>DE</span><span>/</span><span>中文</span>
-          </div>
-          {isAuthenticated() ? (
+          <LanguageSwitcher />
+          {showDashboardLink ? (
             <Link href="/dashboard" className="bg-white text-primary-900 font-semibold px-5 py-2 rounded-xl hover:bg-primary-50 transition-colors">
               Dashboard
             </Link>
