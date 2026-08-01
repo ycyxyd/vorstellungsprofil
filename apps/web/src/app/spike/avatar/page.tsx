@@ -23,6 +23,7 @@ import {
   VisemeEstimator,
   type VisemeWeights,
 } from '@/lib/spike/audio-visemes'
+import { applyCavityShape, createProceduralHead } from '@/lib/spike/procedural-head'
 
 // Ready Player Me serves GLB avatars; morphTargets=ARKit gives the blendshapes we drive.
 const DEFAULT_AVATAR =
@@ -48,7 +49,7 @@ const TEST_PHRASES: Array<{ lang: string; flag: string; text: string; hint: stri
   },
 ]
 
-type Status = 'idle' | 'loading' | 'ready' | 'listening' | 'error'
+type Status = 'idle' | 'loading' | 'ready' | 'listening' | 'demo' | 'error'
 
 export default function AvatarSpikePage() {
   const mountRef = useRef<HTMLDivElement>(null)
@@ -61,9 +62,12 @@ export default function AvatarSpikePage() {
   const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AVATAR)
   const [morphsFound, setMorphsFound] = useState<string[]>([])
   const [deviceInfo, setDeviceInfo] = useState('')
+  const [usingProcedural, setUsingProcedural] = useState(true)
 
   const gainRef = useRef(gain)
   gainRef.current = gain
+  // When set, the render loop takes its audio features from here instead of the microphone.
+  const demoRef = useRef<(() => { rms: number; centroid: number }) | null>(null)
 
   // Mutable refs for the render loop — putting these in state would re-render every frame.
   const sceneRef = useRef<{
@@ -71,6 +75,7 @@ export default function AvatarSpikePage() {
     scene?: THREE.Scene
     camera?: THREE.PerspectiveCamera
     meshes: THREE.Mesh[]
+    mouthCavity?: THREE.Mesh
     raf?: number
   }>({ meshes: [] })
   const audioRef = useRef<{
@@ -87,9 +92,9 @@ export default function AvatarSpikePage() {
     )
   }, [])
 
-  const loadAvatar = useCallback(async (overrideUrl?: string) => {
+  // `source` = 'procedural' builds the head locally (no network); otherwise load a GLB.
+  const loadAvatar = useCallback(async (source: 'procedural' | string = 'procedural') => {
     if (!mountRef.current) return
-    const url = overrideUrl ?? avatarUrl
     setStatus('loading')
     setError('')
 
@@ -105,9 +110,12 @@ export default function AvatarSpikePage() {
     mount.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(28, width / height, 0.1, 100)
-    camera.position.set(0, 1.62, 0.75)
-    camera.lookAt(0, 1.6, 0)
+    // The head sits at y=1.6 (where a full-body GLB's head lands) and is ~1.1 units tall.
+    // At 32° FOV that needs ~2 units of distance to frame the face — closer puts the camera
+    // inside the mesh and you only see the nose.
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 100)
+    camera.position.set(0, 1.62, 2.0)
+    camera.lookAt(0, 1.58, 0)
 
     scene.add(new THREE.AmbientLight(0xffffff, 1.6))
     const key = new THREE.DirectionalLight(0xffffff, 1.4)
@@ -116,36 +124,46 @@ export default function AvatarSpikePage() {
 
     sceneRef.current = { renderer, scene, camera, meshes: [] }
 
-    try {
-      const gltf = await new GLTFLoader().loadAsync(url)
-      scene.add(gltf.scene)
+    if (source === 'procedural') {
+      const { group, morphMeshes, mouthCavity } = createProceduralHead()
+      scene.add(group)
+      sceneRef.current.meshes = morphMeshes
+      sceneRef.current.mouthCavity = mouthCavity
+      setMorphsFound(Object.keys(morphMeshes[0].morphTargetDictionary ?? {}))
+      setUsingProcedural(true)
+      setStatus('ready')
+    } else {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(source)
+        scene.add(gltf.scene)
 
-      const meshes: THREE.Mesh[] = []
-      const found = new Set<string>()
-      gltf.scene.traverse(obj => {
-        const mesh = obj as THREE.Mesh
-        if (mesh.isMesh && mesh.morphTargetDictionary) {
-          meshes.push(mesh)
-          Object.keys(mesh.morphTargetDictionary).forEach(k => found.add(k))
+        const meshes: THREE.Mesh[] = []
+        const found = new Set<string>()
+        gltf.scene.traverse(obj => {
+          const mesh = obj as THREE.Mesh
+          if (mesh.isMesh && mesh.morphTargetDictionary) {
+            meshes.push(mesh)
+            Object.keys(mesh.morphTargetDictionary).forEach(k => found.add(k))
+          }
+        })
+        sceneRef.current.meshes = meshes
+        setMorphsFound([...found])
+
+        if (meshes.length === 0) {
+          setError('模型加载了，但没有找到 morph targets（blendshapes）——无法驱动口型。导出时需要勾选 ARKit blendshapes。')
+          setStatus('error')
+          return
         }
-      })
-      sceneRef.current.meshes = meshes
-      setMorphsFound([...found])
-
-      if (meshes.length === 0) {
-        setError('模型加载了，但没有找到 morph targets（blendshapes）——无法驱动口型。检查 URL 是否带 morphTargets 参数。')
+        setUsingProcedural(false)
+        setStatus('ready')
+      } catch (e) {
+        setError(
+          `GLB 加载失败：${(e as Error).message}。` +
+          `不影响测试——上面的「内置头像」不需要任何网络，可以直接测口型。`
+        )
         setStatus('error')
         return
       }
-      setStatus('ready')
-    } catch (e) {
-      setError(
-        `模型加载失败：${(e as Error).message}。` +
-        `如果是网络/DNS 问题（常见于中国大陆访问 readyplayer.me），请改用下方的「选择本地 .glb 文件」——` +
-        `先在 readyplayer.me 生成形象并下载 GLB。生产环境本来也必须自托管模型，不能依赖国外 CDN。`
-      )
-      setStatus('error')
-      return
     }
 
     // ---- render loop + FPS sampling ----
@@ -158,7 +176,10 @@ export default function AvatarSpikePage() {
 
       const analyser = audioRef.current.analyser
       let w = SILENT_VISEMES
-      if (analyser) {
+      if (demoRef.current) {
+        const { rms, centroid } = demoRef.current()
+        w = audioRef.current.estimator.update(rms, centroid, gainRef.current)
+      } else if (analyser) {
         const time = new Float32Array(analyser.fftSize)
         const freq = new Uint8Array(analyser.frequencyBinCount)
         analyser.getFloatTimeDomainData(time)
@@ -178,6 +199,8 @@ export default function AvatarSpikePage() {
           if (idx !== undefined) infl[idx] = value
         }
       }
+      // The procedural head's cavity is a separate mesh, so morph targets do not reach it.
+      if (sceneRef.current.mouthCavity) applyCavityShape(sceneRef.current.mouthCavity, w)
 
       renderer.render(scene, camera)
 
@@ -194,6 +217,34 @@ export default function AvatarSpikePage() {
     }
     animate()
   }, [avatarUrl])
+
+  /**
+   * Drives the mouth from a synthetic speech-like envelope instead of the microphone.
+   *
+   * Needed because getUserMedia requires HTTPS (or localhost): opening this page on a phone over
+   * plain LAN HTTP — which is exactly how S1 gets tested — silently denies the mic. Without this,
+   * a phone could only measure framerate on a motionless face. It also lets anyone confirm the
+   * viseme shapes render correctly before dealing with permissions at all.
+   */
+  const startDemo = () => {
+    audioRef.current.stream?.getTracks().forEach(t => t.stop())
+    audioRef.current.ctx?.close()
+    audioRef.current = { estimator: new VisemeEstimator() }
+
+    const started = performance.now()
+    demoRef.current = () => {
+      const t = (performance.now() - started) / 1000
+      // Syllable-rate envelope (~4 Hz, typical speech) with pauses between "sentences".
+      const inSentence = (t % 5) < 3.4
+      const syllable = Math.max(0, Math.sin(t * Math.PI * 4))
+      const rms = inSentence ? 0.02 + syllable * 0.22 : 0
+      // Sweep the centroid so rounded and spread shapes both get exercised.
+      const centroid = 900 + Math.sin(t * 1.7) * 1200 + Math.sin(t * 5.3) * 400
+      return { rms, centroid }
+    }
+    setStatus('demo')
+    setMinFps(999)
+  }
 
   const startMic = async () => {
     try {
@@ -216,6 +267,7 @@ export default function AvatarSpikePage() {
   }
 
   const stopMic = () => {
+    demoRef.current = null
     audioRef.current.stream?.getTracks().forEach(t => t.stop())
     audioRef.current.ctx?.close()
     audioRef.current = { estimator: new VisemeEstimator() }
@@ -251,20 +303,29 @@ export default function AvatarSpikePage() {
           <div className="p-4 space-y-3 border-t border-gray-100">
             <div className="flex flex-wrap items-center gap-3">
               {status === 'idle' && (
-                <button onClick={() => loadAvatar()} className="btn-primary">① 加载 3D 形象</button>
+                <button onClick={() => loadAvatar('procedural')} className="btn-primary">
+                  ① 加载头像（内置，无需联网）
+                </button>
               )}
-              {status === 'loading' && <span className="text-sm text-gray-500">加载中…（首次需下载约 10-20MB 模型）</span>}
+              {status === 'loading' && <span className="text-sm text-gray-500">加载中…</span>}
               {status === 'ready' && (
-                <button onClick={startMic} className="btn-primary">② 打开麦克风开始测试</button>
+                <>
+                  <button onClick={startMic} className="btn-primary">② 打开麦克风（真实测试）</button>
+                  <button onClick={startDemo} className="btn-secondary">
+                    或：演示动画（不需要麦克风）
+                  </button>
+                </>
               )}
-              {status === 'listening' && (
+              {(status === 'listening' || status === 'demo') && (
                 <button onClick={stopMic} className="btn-secondary">停止</button>
               )}
               {status === 'error' && (
-                <button onClick={() => loadAvatar()} className="btn-secondary">重试</button>
+                <button onClick={() => loadAvatar('procedural')} className="btn-secondary">
+                  用内置头像（无需联网）
+                </button>
               )}
 
-              {(status === 'ready' || status === 'listening') && (
+              {(status === 'ready' || status === 'listening' || status === 'demo') && (
                 <div className="flex items-center gap-2 text-sm">
                   <span className="text-gray-500">FPS</span>
                   <span className={`font-mono font-bold ${fpsColor}`}>{fps}</span>
@@ -277,10 +338,18 @@ export default function AvatarSpikePage() {
               <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-3 py-2 rounded-xl">{error}</div>
             )}
 
-            {status === 'listening' && (
+            {status === 'demo' && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                演示模式：口型由合成的语音包络驱动，<b>不是真实语音</b>。
+                它只能证明口型动画本身工作正常、以及用于测帧率（S1）；
+                <b>S2「像不像」必须用麦克风、由你亲口念三种语言判断</b>。
+              </p>
+            )}
+
+            {(status === 'listening' || status === 'demo') && (
               <>
                 <label className="block text-sm">
-                  <span className="text-gray-600">麦克风灵敏度（不同设备差异很大，调到说话时嘴自然张合）</span>
+                  <span className="text-gray-600">灵敏度（不同设备麦克风差异很大，调到说话时嘴自然张合）</span>
                   <input type="range" min="0.3" max="3" step="0.1" value={gain}
                     onChange={e => setGain(Number(e.target.value))} className="w-full mt-1" />
                 </label>
@@ -318,7 +387,14 @@ export default function AvatarSpikePage() {
           <h2 className="font-semibold text-gray-800 mb-2">判断标准（请照这个记录结论）</h2>
           <ul className="space-y-1.5 text-gray-700">
             <li><b>S1 性能</b>：真机上持续 <b>≥30 FPS</b> 且不明显发烫 → WebView 路线可行。
-              低于 30 或几分钟就烫手 → 需要改原生渲染。</li>
+              低于 30 或几分钟就烫手 → 需要改原生渲染。
+              {usingProcedural && (
+                <b className="text-amber-700">
+                  {' '}⚠️ 当前是内置头像，比真实形象轻很多，这个帧率只是「下限」——
+                  S1 最终结论要用真实 GLB 复测。
+                </b>
+              )}
+            </li>
             <li><b>S2 口型</b>：说话时嘴的开合<b>跟得上</b>、停顿时嘴<b>闭上</b>、圆唇/展唇有区别
               → 音频驱动够用，保留低延迟对话方案。
               如果看起来像「乱动的嘴」或明显对不上 → 必须改级联管线（牺牲延迟换精度）。</li>
@@ -337,24 +413,27 @@ export default function AvatarSpikePage() {
 
         <section className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
           <div>
-            <p className="text-sm font-semibold text-gray-800">模型来源</p>
+            <p className="text-sm font-semibold text-gray-800">换成真实 3D 形象（可选，用于更准确的 S1 性能测试）</p>
             <p className="text-xs text-gray-500 mt-0.5">
-              CDN 加载不了（中国大陆常见）就用本地文件。
-              <b>生产环境无论如何都要自托管模型</b>，不能依赖 readyplayer.me 的 CDN。
+              内置头像足以判断 <b>S2 口型</b>，但它比真实形象轻得多，
+              <b>用它测出的帧率只是"下限"</b>——S1 的最终结论要用真实 GLB 复测。
+              加载失败不影响测口型。
             </p>
           </div>
 
           <label className="block text-sm">
-            <span className="text-gray-600">A. 从 URL 加载</span>
-            <input value={avatarUrl} onChange={e => setAvatarUrl(e.target.value)}
-              className="input mt-1 font-mono text-xs" />
+            <span className="text-gray-600">A. 从 URL 加载 GLB</span>
+            <div className="flex gap-2 mt-1">
+              <input value={avatarUrl} onChange={e => setAvatarUrl(e.target.value)}
+                className="input font-mono text-xs flex-1" />
+              <button onClick={() => loadAvatar(avatarUrl)} className="btn-secondary text-xs whitespace-nowrap">
+                加载
+              </button>
+            </div>
           </label>
 
           <label className="block text-sm">
-            <span className="text-gray-600">
-              B. 选择本地 .glb 文件（先去 <a href="https://readyplayer.me" target="_blank" rel="noreferrer"
-                className="text-primary-600 underline">readyplayer.me</a> 免费生成并下载）
-            </span>
+            <span className="text-gray-600">B. 选择本地 .glb 文件（导出时需含 ARKit blendshapes）</span>
             <input
               type="file"
               accept=".glb,model/gltf-binary"
@@ -362,9 +441,7 @@ export default function AvatarSpikePage() {
                 const file = e.target.files?.[0]
                 if (!file) return
                 // Object URL keeps the file entirely client-side — nothing is uploaded anywhere.
-                const objectUrl = URL.createObjectURL(file)
-                setAvatarUrl(file.name)
-                loadAvatar(objectUrl)
+                loadAvatar(URL.createObjectURL(file))
               }}
               className="mt-1 block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3
                          file:rounded-lg file:border-0 file:bg-primary-50 file:text-primary-700 file:text-xs"
