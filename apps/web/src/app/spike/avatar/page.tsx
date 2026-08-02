@@ -67,6 +67,9 @@ export default function AvatarSpikePage() {
   const [availableVisemes, setAvailableVisemes] = useState<string[]>([])
   const [deviceInfo, setDeviceInfo] = useState('')
   const [currentViseme, setCurrentViseme] = useState('')
+  // Hardware-independent cost figures. FPS alone cannot be compared across devices, but triangle
+  // and draw-call counts explain WHY a device is slow and predict how much a lighter model helps.
+  const [renderStats, setRenderStats] = useState<{ tris: number; calls: number } | null>(null)
 
   const sceneRef = useRef<{
     renderer?: THREE.WebGLRenderer
@@ -80,6 +83,9 @@ export default function AvatarSpikePage() {
   const lipsyncRef = useRef<Lipsync | null>(null)
   const smoothedRef = useRef<VrmVisemeWeights>(SILENT_VRM_VISEMES)
   const demoRef = useRef<(() => VrmVisemeWeights) | null>(null)
+  // Written by the fixed-rate audio timer, read by the render loop.
+  const latestVisemeRef = useRef<VrmVisemeWeights>(SILENT_VRM_VISEMES)
+  const audioTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
     setDeviceInfo(
@@ -155,16 +161,12 @@ export default function AvatarSpikePage() {
       if (demoRef.current) {
         target = demoRef.current()
       } else if (lipsyncRef.current) {
-        lipsyncRef.current.processAudio()
-        const features = lipsyncRef.current.features
-        if (features) {
-          const avg = lipsyncRef.current.getAveragedFeatures()
-          const scores = lipsyncRef.current.computeVisemeScores(
-            features, avg, features.volume - avg.volume, features.centroid - avg.centroid
-          )
-          target = mapOculusToVrm(scores as unknown as Record<string, number>)
-          setCurrentViseme(lipsyncRef.current.viseme ?? '')
-        }
+        // Audio analysis runs on its own fixed-rate timer (see startMic), NOT here: the library
+        // averages over a sample history that assumes a steady ~60Hz feed, so driving it from
+        // requestAnimationFrame starves it whenever rendering slows down and the visemes degrade
+        // exactly when the device is already struggling. The render loop only consumes the
+        // latest result.
+        target = latestVisemeRef.current
       }
 
       smoothedRef.current = smoothVrmVisemes(smoothedRef.current, target)
@@ -183,6 +185,7 @@ export default function AvatarSpikePage() {
         setFps(currentFps)
         if (now > warmupUntil) setMinFps(prev => Math.min(prev, currentFps))
         setWeights({ ...smoothedRef.current })
+        setRenderStats({ tris: renderer.info.render.triangles, calls: renderer.info.render.calls })
         frames = 0
         lastSample = now
       }
@@ -196,6 +199,18 @@ export default function AvatarSpikePage() {
       await lipsync.connectMicrophone()
       lipsyncRef.current = lipsync
       demoRef.current = null
+
+      // ~60Hz regardless of render framerate — see the render loop for why this is decoupled.
+      if (audioTimerRef.current) clearInterval(audioTimerRef.current)
+      audioTimerRef.current = setInterval(() => {
+        const ls = lipsyncRef.current
+        if (!ls) return
+        ls.processAudio()
+        const viseme = ls.viseme
+        latestVisemeRef.current = viseme ? mapOculusToVrm({ [viseme]: 1 }) : SILENT_VRM_VISEMES
+        setCurrentViseme(viseme ?? '')
+      }, 16)
+
       setStatus('listening')
       setMinFps(999)
     } catch (e) {
@@ -233,12 +248,15 @@ export default function AvatarSpikePage() {
   const stop = () => {
     demoRef.current = null
     lipsyncRef.current = null
+    if (audioTimerRef.current) { clearInterval(audioTimerRef.current); audioTimerRef.current = null }
+    latestVisemeRef.current = SILENT_VRM_VISEMES
     setCurrentViseme('')
     setStatus('ready')
   }
 
   useEffect(() => () => {
     if (sceneRef.current.raf) cancelAnimationFrame(sceneRef.current.raf)
+    if (audioTimerRef.current) clearInterval(audioTimerRef.current)
     sceneRef.current.renderer?.dispose()
   }, [])
 
@@ -284,6 +302,11 @@ export default function AvatarSpikePage() {
                   <span className="text-gray-500">FPS</span>
                   <span className={`font-mono font-bold ${fpsColor}`}>{fps}</span>
                   {minFps < 999 && <span className="text-gray-400 font-mono text-xs">min {minFps}</span>}
+                  {renderStats && (
+                    <span className="text-gray-400 font-mono text-xs">
+                      · {(renderStats.tris / 1000).toFixed(0)}k tri · {renderStats.calls} calls
+                    </span>
+                  )}
                 </div>
               )}
             </div>
