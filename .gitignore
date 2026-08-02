@@ -17,3 +17,6 @@ test-results/
 coverage/
 .expo-bundle-check/
 .expo/
+
+# Spike avatar model (downloaded via npm run spike:avatar, not committed)
+apps/web/public/models/
